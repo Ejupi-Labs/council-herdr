@@ -33,9 +33,10 @@ summary() {
   say "verdict.installed_cli=$cli"
   say "verdict.package=$package"
   say "verdict.first_failure=$first"
+  say 'verdict.overall_native_gate=incomplete'
   say 'verdict.technical_job_is_not_the_UI_gate=true'
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { printf '## COU-7 macOS arm64\n\n'; printf '**Session/input: %s**\n\n**UI: %s**\n\n' "$input" "$ui";
+    { printf '## COU-7 macOS arm64\n\n'; printf '**Overall native gate: incomplete**\n\n'; printf '**Session/input: %s**\n\n**UI: %s**\n\n' "$input" "$ui";
       printf '**Core: %s; installed CLI: %s; package: %s**\n\n' "$core" "$cli" "$package";
       printf 'First unresolved step: %s. Technical job status is separate from the UI gate.\n' "$first"; } >> "$GITHUB_STEP_SUMMARY"
   fi
@@ -70,6 +71,7 @@ cp "$harness/.github/cou7-macos/observe-created-replay.json" "$evidence/offline-
 cp "$harness/.github/cou7-macos/field-cache-replay.json" "$evidence/offline-field-cache-replay.json"
 cp "$harness/.github/cou7-macos/frame-stability-replay.json" "$evidence/offline-frame-stability-replay.json"
 cp "$harness/.github/cou7-macos/normalize-caret-replay.json" "$evidence/offline-normalize-caret-replay.json"
+cp "$harness/.github/cou7-macos/detail-delegate-replay.json" "$evidence/offline-detail-delegate-replay.json"
 say 'harness_project_path=physical_temporary_root'
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"

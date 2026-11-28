@@ -182,6 +182,17 @@ try {
   log({stage:'created_detail_observation',interface:'native_AX_and_ScreenCaptureKit',delegateControlObserved:detail.ok === true,
     inspectionComplete:detailInspection.ok === true,captured:detailCapture.ok === true});
   first = detail.ok && detailInspection.ok && detailCapture.ok ? 'delegation_not_attempted' : 'created_detail_not_fully_observed';
+  if (detail.ok && detail.enabled && detailInspection.ok && detailCapture.ok && !gestureUnknown) {
+    const openDelegate = await request('press','Delegate','AXButton');
+    if (!openDelegate.ok || openDelegate.gestureCount !== 1) throw new Error('delegate_form_navigation_unconfirmed');
+    const confirm = await request('wait','Confirm delegation','AXButton');
+    const formInspection = await request('inspect_delegate');
+    const formImage = await request('capture','delegate');
+    log({stage:'delegate_form_observation',interface:'native_AX_and_ScreenCaptureKit',confirmControlObserved:confirm.ok === true,
+      inspectionComplete:formInspection.ok === true,captured:formImage.ok === true});
+    ui = 'work_item_created_delegate_form_open';
+    first = confirm.ok && formInspection.ok && formImage.ok ? 'actor_and_confirmation_not_attempted' : 'delegate_form_not_fully_observed';
+  }
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
   ui = createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';

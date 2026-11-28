@@ -219,12 +219,12 @@ func startActorServer(_ target: pid_t) {
                 }
                 continue
             }
-            if op == "inspect_detail" {
+            if op == "inspect_detail" || op == "inspect_delegate" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXWindowsAttribute)
                 var queue = (raw as? [AXUIElement]) ?? [], visited = 0
                 var controls:[[String:Any]] = []
-                let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Read saved handoff","Back to work items","macOS native checkpoint"]
+                let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Read saved handoff","Back to work items","macOS native checkpoint","Actor name","Cancel","verifier","Responsible role"]
                 while !queue.isEmpty && visited < 1200 {
                     let element=queue.removeFirst(); visited += 1
                     let role=axValue(element,kAXRoleAttribute).1 as? String ?? "unknown"
@@ -243,7 +243,7 @@ func startActorServer(_ target: pid_t) {
                     if let children=axValue(element,kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
                 }
                 emit(["stage":"actor_response","id":id,"ok":front && error == .success && queue.isEmpty,
-                      "interface":"native_AX_readonly","inspection":"detail","visited":visited,"truncated":!queue.isEmpty,"controls":controls])
+                      "interface":"native_AX_readonly","inspection":op == "inspect_detail" ? "detail" : "delegate_form","visited":visited,"truncated":!queue.isEmpty,"controls":controls])
                 continue
             }
             if op == "inspect_form" {
@@ -421,7 +421,7 @@ func startActorServer(_ target: pid_t) {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail"].contains(captureName) else {
+                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail","delegate"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -448,7 +448,7 @@ func startActorServer(_ target: pid_t) {
                             done.signal(); return
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
-                        if ["title","form","role","detail","failure"].contains(captureName) {
+                        if ["title","form","role","detail","delegate","failure"].contains(captureName) {
                             guard let root = ProcessInfo.processInfo.environment["COU7_ROOT"],
                                   let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
                                   let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {
@@ -464,13 +464,15 @@ func startActorServer(_ target: pid_t) {
                             }
                             let helper = Process()
                             helper.executableURL = URL(fileURLWithPath:node)
-                            helper.arguments = ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(315 + formYOffset)]
+                            let redactionTop = captureName == "detail" ? 530 : 315 + formYOffset
+                            helper.arguments = ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(redactionTop)]
                             helper.standardOutput = FileHandle.nullDevice; helper.standardError = FileHandle.nullDevice
                             do {
                                 try helper.run(); helper.waitUntilExit()
                                 guard helper.terminationStatus == 0 else { throw NSError(domain:"cou7_redaction", code:1) }
                                 result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
-                                          "redactedBand":true, "redactedPathBand":captureName != "detail", "syntheticPathMayRemain":captureName == "detail", "redactionTop":315 + formYOffset]
+                                          "redactedBand":true, "redactedPathBand":(["delegate","failure"].contains(captureName) == false),
+                                          "syntheticPathMayRemain":["delegate","failure"].contains(captureName), "redactionTop":redactionTop]
                             } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
                             try? FileManager.default.removeItem(at:scratch)
                             done.signal(); return
@@ -489,7 +491,7 @@ func startActorServer(_ target: pid_t) {
                 emit(result); continue
             }
             guard ["lookup", "wait", "press"].contains(op), let name = request["name"] as? String,
-                  ["Work items", "New work item", "Save work item", "Delegate"].contains(name),
+                  ["Work items", "New work item", "Save work item", "Delegate", "Confirm delegation"].contains(name),
                   let expectedRole = request["role"] as? String,
                   ["AXRadioButton", "AXButton"].contains(expectedRole) else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"unsupported_request"]); continue
