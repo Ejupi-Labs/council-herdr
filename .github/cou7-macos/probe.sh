@@ -9,6 +9,7 @@ export HOME="$root/home" XDG_CONFIG_HOME="$root/home/config" XDG_STATE_HOME="$ro
 export XDG_DATA_HOME="$root/home/data" XDG_CACHE_HOME="$root/home/cache"
 export HERDR_APP_HOME="$root/home/config/herdr-app" HC_SESSION="cou7-macos-${GITHUB_RUN_ID}"
 export DO_NOT_TRACK=1 HERDR_TELEMETRY=0 PATH="$root/bin:$PATH"
+export COU7_EVIDENCE="$evidence"
 unset HC_SOCKET HC_TERMINAL_ID NODE_OPTIONS
 socket_dir=$(mktemp -d /tmp/c7.XXXXXXXX) || exit 1
 chmod 700 "$socket_dir"
@@ -44,6 +45,7 @@ cp "$harness/.github/cou7-macos/navigation-replay.json" "$evidence/offline-navig
 cp "$harness/.github/cou7-macos/refocus-replay.json" "$evidence/offline-refocus-replay.json"
 cp "$harness/.github/cou7-macos/controller-replay.json" "$evidence/offline-controller-replay.json"
 cp "$harness/.github/cou7-macos/loading-replay.json" "$evidence/offline-loading-replay.json"
+cp "$harness/.github/cou7-macos/observer-replay.json" "$evidence/offline-observer-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -186,6 +188,8 @@ if [ "$input" = pass ] && kill -0 "$app_pid" 2>/dev/null && [ -x "$root/native-p
   cat "$root/persistent_controller.out" >> "$facts" 2>/dev/null || true
   ui=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.ui||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
   first=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.firstFailure||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
+  run post_actor_AX_inspection 20 "$root/native-probe" inspect "$app_pid" || true
+  cat "$root/post_actor_AX_inspection.out" >> "$facts" 2>/dev/null || true
 elif [ "$input" = pass ]; then
   ui=blocked_before_any_UI_mutation
   first=desktop_process_or_native_probe_unavailable

@@ -84,7 +84,10 @@ try {
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
   ui = 'incomplete_before_work_item_mutation';
-  if (overlayOpened) await appCommand('failure_shot', ['shot', `${evidence}/failure-internal.png`]);
+  if (overlayOpened) {
+    try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
+    await appCommand('failure_shot', ['shot', `${evidence}/failure-internal.png`]);
+  }
 } finally {
   log({ stage:'controller_summary', ui, firstFailure:first, workItemMutations:0 });
   if (!actorExited) {

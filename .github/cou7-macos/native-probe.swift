@@ -3,6 +3,8 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import Darwin
+import ScreenCaptureKit
+import ImageIO
 
 func emit(_ value: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
@@ -99,6 +101,50 @@ func startActorServer(_ target: pid_t) {
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            if op == "capture" {
+                let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                guard CGPreflightScreenCaptureAccess(), front,
+                      let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
+                      request["name"] as? String == "failure" else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
+                }
+                let done = DispatchSemaphore(value:0)
+                var result: [String: Any] = ["ok":false, "reason":"capture_not_completed"]
+                SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
+                    guard let content, error == nil else {
+                        let e = error as NSError?
+                        result = ["ok":false, "reason":"shareable_content_failed", "errorCode":e?.code as Any? ?? NSNull()]
+                        done.signal(); return
+                    }
+                    let windows = content.windows.filter { $0.owningApplication?.processID == target && $0.frame.width > 100 && $0.frame.height > 100 }
+                    guard windows.count == 1 else {
+                        result = ["ok":false, "reason":"capture_owned_window_nonunique", "windowCount":windows.count]
+                        done.signal(); return
+                    }
+                    let window = windows[0]
+                    let filter = SCContentFilter(desktopIndependentWindow:window)
+                    let config = SCStreamConfiguration()
+                    config.width = max(1, Int(window.frame.width)); config.height = max(1, Int(window.frame.height))
+                    SCScreenshotManager.captureImage(contentFilter:filter, configuration:config) { image, error in
+                        guard let image, error == nil else {
+                            let e = error as NSError?
+                            result = ["ok":false, "reason":"capture_image_failed", "errorCode":e?.code as Any? ?? NSNull()]
+                            done.signal(); return
+                        }
+                        let url = URL(fileURLWithPath:directory).appendingPathComponent("failure-native.png")
+                        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
+                            result = ["ok":false, "reason":"capture_destination_failed"]; done.signal(); return
+                        }
+                        CGImageDestinationAddImage(destination, image, nil)
+                        let saved = CGImageDestinationFinalize(destination)
+                        result = ["ok":saved, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height]
+                        done.signal()
+                    }
+                }
+                if done.wait(timeout:.now() + 12) == .timedOut { result = ["ok":false, "reason":"capture_deadline"] }
+                result["stage"] = "actor_response"; result["id"] = id
+                emit(result); continue
+            }
             guard ["lookup", "wait", "press"].contains(op), let name = request["name"] as? String,
                   ["Work items", "New work item"].contains(name),
                   let expectedRole = request["role"] as? String,
