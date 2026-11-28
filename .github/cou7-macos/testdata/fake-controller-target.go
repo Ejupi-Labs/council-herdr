@@ -24,7 +24,7 @@ func main() {
   output(map[string]any{"stage":"preflight","axTrusted":true,"postEvent":true,"onConsole":true,"loginDone":true,"displayCount":1})
   output(map[string]any{"stage":"native_input","pass":true,"eventPosted":true,"ownProcessFrontmost":true})
   output(map[string]any{"stage":"herdr_native_focus","pass":true,"targetWindowPidMatches":true,"targetFrontmost":true,"targetActive":true,"targetExecutingCpuType":16777228,"actorPosixSession":1,"targetPosixSession":1})
-  scanner := bufio.NewScanner(os.Stdin); pressed := false
+  scanner := bufio.NewScanner(os.Stdin); pressed := false; saved := false
   for scanner.Scan() {
     var r map[string]any
     if json.Unmarshal(scanner.Bytes(), &r) != nil { continue }
@@ -37,12 +37,12 @@ func main() {
       frame, err := os.ReadFile(source); if err != nil { response["ok"] = false } else if os.WriteFile(filepath.Join(os.Getenv("COU7_FAKE_EVIDENCE"),"role-native.png"),frame,0600) != nil { response["ok"] = false }
     }
     if op == "lookup" || op == "wait" {
-      available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed))
+      available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed) || (name == "Delegate" && saved))
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
       allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item"
-      if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !(name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,424} } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
+      if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !(name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,424}; if name == "Save work item" { saved = true } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
     if op == "focus_info" { response["role"] = "AXTextField" }
     if op == "type_title_fixture" { response["fixtureCharacters"] = 23 }

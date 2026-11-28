@@ -12,7 +12,7 @@ const [native, app, targetPid, project, evidence, initialInspection] = process.a
 const actor = spawn(native, ['server', targetPid], { stdio: ['pipe', 'pipe', 'ignore'] });
 const lines = createInterface({ input: actor.stdout });
 const seen = [], waiters = new Set();
-let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0;
+let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false;
 const log = value => process.stdout.write(JSON.stringify(value) + '\n');
 function publish(value) {
   seen.push(value); log(value);
@@ -123,6 +123,7 @@ try {
   log({ stage:'form_postcondition', interface:'native_AX_readonly', saveControlObserved:form.ok === true,
     focusObserved:focused.ok === true, focusedRole:focused.role ?? null });
   if (!titleExact) throw new Error('title_visible_readback_absent');
+  await request('inspect_form');
   const criteriaClick = await request('visual_press', 'Criteria field');
   if (!criteriaClick.ok || criteriaClick.gestureCount !== 1) throw new Error('criteria_field_focus_gesture_unconfirmed');
   const criteriaFocus = await request('focus_info');
@@ -166,12 +167,18 @@ try {
     observation:created.observation, id:created.id ?? null, revision:created.revision ?? null,
     nativeGestureObserved:save?.ok === true && save.gestureCount === 1, nativeGestureUnknown:gestureUnknown });
   if (!created.pass) throw new Error('save_readback_uncertain');
+  createdVerified = true;
   writeFileSync(`${process.env.COU7_ROOT}/ui-created.json`, JSON.stringify({id:created.id,revision:created.revision}));
   ui = save?.ok === true && save.gestureCount === 1 ? 'work_item_created_by_ui' : 'work_item_created_gesture_unconfirmed';
-  first = 'delegation_not_attempted';
+  const detail = await request('wait','Delegate','AXButton');
+  const detailInspection = await request('inspect_detail');
+  const detailCapture = await request('capture','detail');
+  log({stage:'created_detail_observation',interface:'native_AX_and_ScreenCaptureKit',delegateControlObserved:detail.ok === true,
+    inspectionComplete:detailInspection.ok === true,captured:detailCapture.ok === true});
+  first = detail.ok && detailInspection.ok && detailCapture.ok ? 'delegation_not_attempted' : 'created_detail_not_fully_observed';
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
-  ui = workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
+  ui = createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
   if (overlayOpened) {
     try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
     await appCommand('failure_shot', ['shot', `${process.env.COU7_ROOT}/failure-internal.png`]);

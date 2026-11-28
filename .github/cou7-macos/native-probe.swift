@@ -116,6 +116,7 @@ func startActorServer(_ target: pid_t) {
         var focusControl: String?, typedFields = Set<String>()
         var fieldPoint: CGPoint?
         var saveGestureSent = false
+        var cachedFields:[(AXUIElement,[String:Double])] = []
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
@@ -144,12 +145,30 @@ func startActorServer(_ target: pid_t) {
                        CGRect(x:x,y:y,width:w,height:h).contains(fieldPoint) { matches.append(element) }
                     if let children = axValue(element,kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
                 }
+                var cacheUsed = false
+                if queue.isEmpty && matches.isEmpty {
+                    for (element,oldRect) in cachedFields {
+                        guard let current = axRect(element), current == oldRect,
+                              let x=current["x"], let y=current["y"], let w=current["width"], let h=current["height"],
+                              CGRect(x:x,y:y,width:w,height:h).contains(fieldPoint) else { continue }
+                        var candidateOwner:pid_t = 0
+                        if AXUIElementGetPid(element,&candidateOwner) == .success && candidateOwner == target { matches.append(element) }
+                    }
+                    cacheUsed = matches.count == 1
+                }
                 guard queue.isEmpty, matches.count == 1 else {
-                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_nonunique", "eventCount":0, "matches":matches.count]); continue
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_nonunique", "eventCount":0, "matches":matches.count, "cachedFields":cachedFields.count]); continue
                 }
                 var fieldOwner:pid_t = 0
                 guard AXUIElementGetPid(matches[0], &fieldOwner) == .success, fieldOwner == target else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_pid_mismatch", "eventCount":0]); continue
+                }
+                var hit:AXUIElement?,hitOwner:pid_t = 0
+                let hitError=AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(fieldPoint.x),Float(fieldPoint.y),&hit)
+                let hitPidError=hit.map { AXUIElementGetPid($0,&hitOwner) } ?? .failure
+                guard hitError == .success, hitPidError == .success, hitOwner == target,
+                      DispatchQueue.main.sync(execute:{ NSWorkspace.shared.frontmostApplication?.processIdentifier == target }) else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_hit_or_focus_changed", "eventCount":0]); continue
                 }
                 var discarded = 0
                 while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
@@ -179,6 +198,7 @@ func startActorServer(_ target: pid_t) {
                 let notification = signals.semaphore.wait(timeout:.now() + 3)
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"native_unicode_key_events",
                       "control":control, "eventCount":events.count, "fixtureCharacters":events.count / 2, "repeatAllowed":false,
+                      "cachedFieldUsed":cacheUsed, "systemAXHitMatchesTarget":true,
                       "notificationSubscription":subscription.rawValue, "notificationObserved":notification == .success,
                       "priorSignalsDiscarded":discarded, "boundedWaitSeconds":3])
                 continue
@@ -199,6 +219,33 @@ func startActorServer(_ target: pid_t) {
                 }
                 continue
             }
+            if op == "inspect_detail" {
+                let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXWindowsAttribute)
+                var queue = (raw as? [AXUIElement]) ?? [], visited = 0
+                var controls:[[String:Any]] = []
+                let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Read saved handoff","Back to work items","macOS native checkpoint"]
+                while !queue.isEmpty && visited < 1200 {
+                    let element=queue.removeFirst(); visited += 1
+                    let role=axValue(element,kAXRoleAttribute).1 as? String ?? "unknown"
+                    let title=axValue(element,kAXTitleAttribute).1 as? String ?? ""
+                    let description=axValue(element,kAXDescriptionAttribute).1 as? String ?? ""
+                    if allow.contains(title) || allow.contains(description) {
+                        let (enabledError, enabled)=axValue(element,kAXEnabledAttribute)
+                        var actions:CFArray?
+                        let actionError=AXUIElementCopyActionNames(element,&actions)
+                        controls.append(["role":role,"title":allow.contains(title) ? title : "redacted",
+                            "description":allow.contains(description) ? description : "redacted",
+                            "enabled":enabled as Any? ?? NSNull(),"enabledError":enabledError.rawValue,
+                            "pressSupported":((actions as? [String]) ?? []).contains(kAXPressAction),"actionError":actionError.rawValue,
+                            "rect":axRect(element) as Any? ?? NSNull()])
+                    }
+                    if let children=axValue(element,kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
+                }
+                emit(["stage":"actor_response","id":id,"ok":front && error == .success && queue.isEmpty,
+                      "interface":"native_AX_readonly","inspection":"detail","visited":visited,"truncated":!queue.isEmpty,"controls":controls])
+                continue
+            }
             if op == "inspect_form" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard AXIsProcessTrusted(), front else {
@@ -208,6 +255,7 @@ func startActorServer(_ target: pid_t) {
                 let (error, raw) = axValue(app, kAXWindowsAttribute)
                 var queue = (raw as? [AXUIElement]) ?? []
                 var visited = 0, fields = 0
+                var freshFields:[(AXUIElement,[String:Double])] = []
                 var controls: [[String: Any]] = []
                 let allow: Set<String> = ["Save work item", "Refresh roles", "macOS fixture · verifier", "Title", "Acceptance criteria, one criterion per line"]
                 while !queue.isEmpty && visited < 1200 {
@@ -217,6 +265,7 @@ func startActorServer(_ target: pid_t) {
                     let description = (axValue(element, kAXDescriptionAttribute).1 as? String) ?? ""
                     if role == "AXTextField" || role == "AXTextArea" {
                         fields += 1
+                        if let rect = axRect(element) { freshFields.append((element,rect)) }
                         let (valueError, value) = axValue(element, kAXValueAttribute)
                         var settable: DarwinBoolean = false
                         let settableError = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
@@ -234,6 +283,7 @@ func startActorServer(_ target: pid_t) {
                     }
                     if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
                 }
+                if error == .success && queue.isEmpty && freshFields.count == 2 { cachedFields = freshFields }
                 emit(["stage":"actor_response", "id":id, "ok":error == .success && queue.isEmpty,
                       "interface":"native_AX_readonly", "inspection":"form", "fields":fields,
                       "visited":visited, "truncated":!queue.isEmpty, "controls":controls])
@@ -366,7 +416,7 @@ func startActorServer(_ target: pid_t) {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      let captureName = request["name"] as? String, ["failure","after","title","form","role"].contains(captureName) else {
+                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -393,7 +443,7 @@ func startActorServer(_ target: pid_t) {
                             done.signal(); return
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
-                        if ["title","form","role","failure"].contains(captureName) {
+                        if ["title","form","role","detail","failure"].contains(captureName) {
                             guard let root = ProcessInfo.processInfo.environment["COU7_ROOT"],
                                   let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
                                   let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {
@@ -414,7 +464,8 @@ func startActorServer(_ target: pid_t) {
                             do {
                                 try helper.run(); helper.waitUntilExit()
                                 guard helper.terminationStatus == 0 else { throw NSError(domain:"cou7_redaction", code:1) }
-                                result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height, "redactedPathBand":true, "redactionTop":315 + formYOffset]
+                                result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
+                                          "redactedBand":true, "redactedPathBand":captureName != "detail", "syntheticPathMayRemain":captureName == "detail", "redactionTop":315 + formYOffset]
                             } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
                             try? FileManager.default.removeItem(at:scratch)
                             done.signal(); return
@@ -433,7 +484,7 @@ func startActorServer(_ target: pid_t) {
                 emit(result); continue
             }
             guard ["lookup", "wait", "press"].contains(op), let name = request["name"] as? String,
-                  ["Work items", "New work item", "Save work item"].contains(name),
+                  ["Work items", "New work item", "Save work item", "Delegate"].contains(name),
                   let expectedRole = request["role"] as? String,
                   ["AXRadioButton", "AXButton"].contains(expectedRole) else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"unsupported_request"]); continue
