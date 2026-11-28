@@ -554,9 +554,11 @@ func startActorServer(_ target: pid_t) {
                                 guard helper.terminationStatus == 0,
                                       let report=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
                                       report["verified"] as? Bool == true, let redactionRight=report["right"] as? Int else { throw NSError(domain:"cou7_redaction", code:1) }
-                                result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
+                                let formMatched = !delegateView || report["matched"] as? Bool == true
+                                result = ["ok":formMatched, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
                                           "redactedBand":true, "redactedPathBand":(["failure","reopened","reopened-items","reopened-item","handoff","delegation"].contains(captureName) == false),
-                                          "syntheticPathMayRemain":["failure","reopened","reopened-items","reopened-item","handoff","delegation"].contains(captureName), "redactionTop":redactionTop,"redactionRight":redactionRight]
+                                          "syntheticPathMayRemain":["failure","reopened","reopened-items","reopened-item","handoff","delegation"].contains(captureName), "redactionTop":redactionTop,"redactionRight":redactionRight,
+                                          "reason":formMatched ? NSNull() : (report["reason"] as? String ?? "delegate_form_unverified"), "diagnosticFrameSaved":!formMatched]
                             } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
                             try? FileManager.default.removeItem(at:scratch)
                             done.signal(); return
