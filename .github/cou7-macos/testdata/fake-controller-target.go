@@ -32,7 +32,7 @@ func main() {
   output(map[string]any{"stage":"preflight","axTrusted":true,"postEvent":true,"onConsole":true,"loginDone":true,"displayCount":1})
   output(map[string]any{"stage":"native_input","pass":true,"eventPosted":true,"ownProcessFrontmost":true})
   output(map[string]any{"stage":"herdr_native_focus","pass":true,"targetWindowPidMatches":true,"targetFrontmost":true,"targetActive":true,"targetExecutingCpuType":16777228,"actorPosixSession":1,"targetPosixSession":1})
-  scanner := bufio.NewScanner(os.Stdin); pressed := false; saved := false; delegating := false; itemOpened := false; handoffOpened := false
+  scanner := bufio.NewScanner(os.Stdin); pressed := false; saved := false; delegating := false; itemOpened := false; handoffOpened := false; delegationOpened := false
   for scanner.Scan() {
     var r map[string]any
     if json.Unmarshal(scanner.Bytes(), &r) != nil { continue }
@@ -50,26 +50,33 @@ func main() {
     if op == "lookup" || op == "wait" {
       available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed) ||
         (name == "Delegate" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "detail_missing") || (name == "Confirm delegation" && delegating) ||
-        (name == "Open work item macOS native checkpoint" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "queue_missing") ||
-        (name == "Read saved handoff" && itemOpened && os.Getenv("COU7_FAKE_SCENARIO") != "handoff_missing") || (name == "Back to work item" && handoffOpened))
+        (name == "Open work item macOS native checkpoint" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "queue_missing" && os.Getenv("COU7_FAKE_SCENARIO") != "queue_visual") ||
+        (name == "Read saved handoff" && itemOpened && os.Getenv("COU7_FAKE_SCENARIO") != "handoff_missing") || (name == "Back to work item" && handoffOpened) ||
+        (name == "Open delegation" && itemOpened && !handoffOpened) || (name == "Copy session ID" && delegationOpened))
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
       if name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_reply_lost" { os.Exit(0) }
       if name == "Confirm delegation" && os.Getenv("COU7_FAKE_SCENARIO") == "confirm_reply_lost" { _ = os.WriteFile(os.Getenv("COU7_FAKE_CONFIRM_MARKER"),[]byte("one"),0600); os.Exit(0) }
-      allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item" || name == "Actor field" || name == "Confirm delegation"
+      allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item" || name == "Actor field" || name == "Confirm delegation" || (name == "Open work item macOS native checkpoint" && os.Getenv("COU7_FAKE_SCENARIO") == "queue_visual")
       rejected := (name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") || (name == "Confirm delegation" && os.Getenv("COU7_FAKE_SCENARIO") == "confirm_rejected")
-      if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !rejected { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,385}; if name == "Save work item" { saved = true }; if name == "Confirm delegation" { _ = os.WriteFile(os.Getenv("COU7_FAKE_CONFIRM_MARKER"),[]byte("one"),0600) } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
+      if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !rejected { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,385}; if name == "Save work item" { saved = true }; if name == "Open work item macOS native checkpoint" { itemOpened = true }; if name == "Confirm delegation" { _ = os.WriteFile(os.Getenv("COU7_FAKE_CONFIRM_MARKER"),[]byte("one"),0600) } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
     if op == "focus_info" { response["role"] = "AXTextField" }
     if op == "type_title_fixture" { response["fixtureCharacters"] = 23 }
     if op == "type_criteria_fixture" { response["fixtureCharacters"] = 52 }
     if op == "type_actor_fixture" { response["fixtureCharacters"] = 8 }
+    if op == "copy_handoff" || op == "copy_session" {
+      valid := !(op == "copy_handoff" && os.Getenv("COU7_FAKE_SCENARIO") == "handoff_copy_missing") && !(op == "copy_session" && os.Getenv("COU7_FAKE_SCENARIO") == "session_copy_missing")
+      response["ok"] = valid; response["gestureCount"] = 1; response["changeObserved"] = valid; response["matchesInstalledCLI"] = valid
+    }
     if op == "press" {
       pressed = true; response["gestureCount"] = 1
       if name == "Delegate" { delegating = true }
       if name == "Open work item macOS native checkpoint" { itemOpened = true }
       if name == "Read saved handoff" { handoffOpened = true }
+      if name == "Back to work item" { handoffOpened = false }
+      if name == "Open delegation" { delegationOpened = true }
       if p := os.Getenv("COU7_FAKE_LOG"); p != "" { _ = os.WriteFile(p, []byte("one synthetic navigation"), 0600) }
     }
     output(response)

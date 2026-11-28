@@ -301,8 +301,8 @@ try {
         await request('inspect_detail');
         const listCapture=await request('capture','reopened-items');
         log({stage:'reopened_item_queue',interface:'native_AX_and_ScreenCaptureKit',openControlObserved:openItem.ok === true,captured:listCapture.ok === true});
-        if (!openItem.ok || !openItem.enabled || !listCapture.ok) throw new Error('reopened_item_control_unavailable');
-        const itemClick=await request('press','Open work item macOS native checkpoint','AXButton');
+        if (!listCapture.ok) throw new Error('reopened_item_control_unavailable');
+        const itemClick=openItem.ok && openItem.enabled ? await request('press','Open work item macOS native checkpoint','AXButton') : await request('visual_press','Open work item macOS native checkpoint');
         if (!itemClick.ok || itemClick.gestureCount!==1) throw new Error('reopened_item_navigation_unconfirmed');
         const readHandoff=await request('wait','Read saved handoff','AXButton');
         await request('inspect_detail');
@@ -318,6 +318,27 @@ try {
         log({stage:'reopened_handoff_observation',interface:'native_AX_and_ScreenCaptureKit',backControlObserved:backToItem.ok === true,captured:handoffCapture.ok === true});
         if (!backToItem.ok || !handoffCapture.ok) throw new Error('handoff_view_unconfirmed');
         handoffOpened = true;ui='reopened_handoff_view_open';first='handoff_content_and_delegation_not_verified';
+        const handoffCopy=await request('copy_handoff',finalItem.result.output);
+        log({stage:'reopened_handoff_comparison',interface:'native_AX_and_preapproved_pasteboard_compared_with_installed_CLI',
+          exact:handoffCopy.ok===true && handoffCopy.matchesInstalledCLI===true && handoffCopy.changeObserved===true && handoffCopy.gestureCount===1});
+        if (!handoffCopy.ok || !handoffCopy.matchesInstalledCLI || !handoffCopy.changeObserved || handoffCopy.gestureCount!==1) throw new Error('handoff_content_unconfirmed');
+        const returnItem=await request('press','Back to work item','AXButton');
+        if (!returnItem.ok || returnItem.gestureCount!==1) throw new Error('handoff_return_unconfirmed');
+        const openDelegation=await request('wait','Open delegation','AXButton');
+        if (!openDelegation.ok || !openDelegation.enabled) throw new Error('linked_delegation_control_unavailable');
+        const delegationClick=await request('press','Open delegation','AXButton');
+        if (!delegationClick.ok || delegationClick.gestureCount!==1) throw new Error('linked_delegation_navigation_unconfirmed');
+        const copyId=await request('wait','Copy session ID','AXButton');
+        await request('inspect_detail');
+        const delegationCapture=await request('capture','delegation');
+        log({stage:'linked_delegation_observation',interface:'native_AX_and_ScreenCaptureKit',copyControlObserved:copyId.ok===true,captured:delegationCapture.ok===true});
+        if (!copyId.ok || !copyId.enabled || !delegationCapture.ok) throw new Error('linked_delegation_view_unconfirmed');
+        const sessionCopy=await request('copy_session',finalItem.job.sessionId);
+        log({stage:'linked_session_comparison',interface:'native_AX_and_preapproved_pasteboard_compared_with_installed_CLI',
+          exact:sessionCopy.ok===true && sessionCopy.matchesInstalledCLI===true && sessionCopy.changeObserved===true && sessionCopy.gestureCount===1});
+        if (!sessionCopy.ok || !sessionCopy.matchesInstalledCLI || !sessionCopy.changeObserved || sessionCopy.gestureCount!==1) throw new Error('linked_session_unconfirmed');
+        if (workItemMutations!==1 || delegationGestures!==1) throw new Error('native_mutation_count_unconfirmed');
+        ui='native_full_gate_verified';first='none';
       }
     }
   }

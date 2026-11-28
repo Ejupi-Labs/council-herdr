@@ -170,6 +170,42 @@ func startActorServer(_ target: pid_t) {
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            if op == "copy_session" || op == "copy_handoff" {
+                guard #available(macOS 15.4, *), let expected = request["name"] as? String,
+                      expected.utf8.count <= 1024*1024,
+                      (op == "copy_session" ? expected.range(of:"^wi-job-[0-9a-f-]{36}$", options:.regularExpression) != nil :
+                        expected.contains("Heading: # macOS Native Checkpoint") && expected.contains("Next action: compare the heading with the saved criteria.")) else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_precondition_invalid"]); continue
+                }
+                let board = NSPasteboard.general
+                guard board.accessBehavior == .alwaysAllow else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_read_not_preapproved","clipboardReadAttempted":false]); continue
+                }
+                let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                let copyLabel = op == "copy_session" ? "Copy session ID" : "Copy saved handoff. Source: Terminal screen capture. Next action: Review the handoff against the acceptance criteria."
+                let scan = actorScan(target,copyLabel,"AXButton")
+                var owner:pid_t = 0
+                guard front, AXIsProcessTrusted(), scan.error == .success, scan.windowCount == 1, !scan.truncated,
+                      scan.found.count == 1, AXUIElementGetPid(scan.found[0], &owner) == .success, owner == target,
+                      axValue(scan.found[0], kAXEnabledAttribute).1 as? Bool == true else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_target_unavailable","gestureCount":0]); continue
+                }
+                board.clearContents()
+                let seeded = board.setString("COU7-sentinel-\(UUID().uuidString)", forType:.string)
+                let before = board.changeCount
+                guard seeded else { emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_sentinel_failed","gestureCount":0]); continue }
+                while signals.semaphore.wait(timeout:.now()) == .success {}
+                let action = AXUIElementPerformAction(scan.found[0], kAXPressAction as CFString)
+                guard action == .success else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_copy_action_failed","gestureCount":1,"axError":action.rawValue]); continue
+                }
+                _ = signals.semaphore.wait(timeout:.now() + 2)
+                let allowed = board.accessBehavior == .alwaysAllow, changed = board.changeCount > before
+                let exact = allowed && changed && board.string(forType:.string) == expected
+                emit(["stage":"actor_response","id":id,"ok":exact,"interface":"native_AX_and_preapproved_pasteboard",
+                      "gestureCount":1,"readAllowed":allowed,"sentinelSeeded":seeded,"changeObserved":changed,"matchesInstalledCLI":exact])
+                continue
+            }
             if ["type_title_fixture", "type_criteria_fixture", "type_actor_fixture"].contains(op) {
                 let isTitle = op == "type_title_fixture"
                 let isActor = op == "type_actor_fixture"
@@ -286,7 +322,7 @@ func startActorServer(_ target: pid_t) {
                 var queue = (raw as? [AXUIElement]) ?? [], visited = 0
                 var controls:[[String:Any]] = []
                 var delegateFields:[(AXUIElement,[String:Double])] = []
-                let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Open work item","Open work item macOS native checkpoint","Read saved handoff","Saved handoff","Back to work item","Back to work items","Copy session ID","Work items","Result ready","macOS native checkpoint","Actor name","Cancel","verifier","Responsible role"]
+                let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Open work item","Open work item macOS native checkpoint","Read saved handoff","Saved handoff","Back to work item","Back to work items","Copy session ID","Copy saved handoff","Copy saved handoff. Source: Terminal screen capture. Next action: Review the handoff against the acceptance criteria.","Work items","Result ready","macOS native checkpoint","Actor name","Cancel","verifier","Responsible role"]
                 while !queue.isEmpty && visited < 1200 {
                     let element=queue.removeFirst(); visited += 1
                     let role=axValue(element,kAXRoleAttribute).1 as? String ?? "unknown"
@@ -365,7 +401,7 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control),
+                guard let control = request["name"] as? String, ["Work items","New work item","Open work item macOS native checkpoint","Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control),
                       control != "Save work item" || !saveGestureSent,
                       control != "Confirm delegation" || (!confirmGestureSent && typedFields.contains("Actor field")),
                       AXIsProcessTrusted(), CGPreflightPostEventAccess(),
@@ -379,8 +415,9 @@ func startActorServer(_ target: pid_t) {
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
                 let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
                 let inputControl = ["Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control)
-                let imageDir = inputControl ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
-                let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(inputControl ? "input-before-private.png" : imageName)
+                let privateCapture = inputControl || control == "Open work item macOS native checkpoint"
+                let imageDir = privateCapture ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
+                let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(privateCapture ? "input-before-private.png" : imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
                     guard let content, error == nil else { done.signal(); return }
                     let windows = content.windows.filter { $0.owningApplication?.processID == target && $0.frame.width > 100 && $0.frame.height > 100 }
@@ -404,7 +441,7 @@ func startActorServer(_ target: pid_t) {
                 }
                 let helper = Process(); let pipe = Pipe()
                 helper.executableURL = URL(fileURLWithPath:node)
-                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : control == "Confirm delegation" ? "visual-confirm-plan.cjs" : control == "Actor field" ? "visual-delegate-plan.cjs" : "visual-input-plan.cjs"
+                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Open work item macOS native checkpoint" ? "visual-reopened-item-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : control == "Confirm delegation" ? "visual-confirm-plan.cjs" : control == "Actor field" ? "visual-delegate-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
                 if control == "Save work item" { helper.arguments?.append("\(directory)/form-native.png") }

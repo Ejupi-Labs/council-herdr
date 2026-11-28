@@ -17,7 +17,7 @@ socket_dir=$(mktemp -d /tmp/c7.XXXXXXXX) || exit 1
 chmod 700 "$socket_dir"
 export HC_SOCKET="$socket_dir/c.sock"
 facts="$evidence/facts.txt"
-input='not_run'; ui='not_run'; core='not_run'; cli='not_run'; package='not_run'; first='none'; app_pid=''; mutations='not_run'; delegations='not_run'
+input='not_run'; ui='not_run'; core='not_run'; cli='not_run'; package='not_run'; suite='not_run'; first='none'; app_pid=''; mutations='not_run'; delegations='not_run'
 say() { printf '%s\n' "$*" | tee -a "$facts"; }
 run() {
   label="$1"; limit="$2"; shift 2
@@ -27,16 +27,18 @@ run() {
 diagnostic() { python3 "$harness/.github/cou7-macos/sanitize.py" "$1" "$2" >> "$facts"; }
 fatal() { first="$1"; say "first_failure=$first"; exit 1; }
 summary() {
+  overall=incomplete
+  if [ "$input" = pass ] && [ "$ui" = native_full_gate_verified ] && [ "$core" = pass_controlled_transport ] && [ "$cli" = pass_readonly ] && [ "$package" = pass ] && [ "$suite" = pass ] && [ "$mutations" = 1 ] && [ "$delegations" = 1 ] && [ "$first" = none ]; then overall=pass; fi
   say "verdict.session_input=$input"
   say "verdict.ui=$ui"
   say "verdict.core=$core"
   say "verdict.installed_cli=$cli"
   say "verdict.package=$package"
   say "verdict.first_failure=$first"
-  say 'verdict.overall_native_gate=incomplete'
+  say "verdict.overall_native_gate=$overall"
   say 'verdict.technical_job_is_not_the_UI_gate=true'
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { printf '## COU-7 macOS arm64\n\n'; printf '**Overall native gate: incomplete**\n\n'; printf '**Session/input: %s**\n\n**UI: %s**\n\n' "$input" "$ui";
+    { printf '## COU-7 macOS arm64\n\n'; printf '**Overall native gate: %s**\n\n' "$overall"; printf '**Session/input: %s**\n\n**UI: %s**\n\n' "$input" "$ui";
       printf '**Core: %s; installed CLI: %s; package: %s**\n\n' "$core" "$cli" "$package";
       printf 'First unresolved step: %s. Technical job status is separate from the UI gate.\n' "$first"; } >> "$GITHUB_STEP_SUMMARY"
   fi
@@ -81,6 +83,7 @@ cp "$harness/.github/cou7-macos/field-fallback-replay.json" "$evidence/offline-f
 cp "$harness/.github/cou7-macos/confirm-plan-replay.json" "$evidence/offline-confirm-plan-replay.json"
 cp "$harness/.github/cou7-macos/native-delivery-replay.json" "$evidence/offline-native-delivery-replay.json"
 cp "$harness/.github/cou7-macos/reopened-workspace-replay.json" "$evidence/offline-reopened-workspace-replay.json"
+cp "$harness/.github/cou7-macos/reopened-item-replay.json" "$evidence/offline-reopened-item-replay.json"
 say 'harness_project_path=physical_temporary_root'
 say 'harness_test_overrides=unset'
 say "harness_sha=$GITHUB_SHA"
@@ -211,7 +214,7 @@ fi
 
 "$app" > "$root/desktop.out" 2> "$root/desktop.err" & app_pid=$!
 say 'desktop_launch=isolated_owned_process'
-if (cd "$council" && run npm_test 240 npm test); then say 'npm_test=pass'; else say 'npm_test=failed'; fi
+if (cd "$council" && run npm_test 240 npm test); then suite=pass; say 'npm_test=pass'; else suite=failed; say 'npm_test=failed'; fi
 grep -E '^[[:space:]]*[ℹ#]?[[:space:]]*(tests|pass|fail|skipped)[[:space:]]+[0-9]+' "$root/npm_test.out" | tail -8 >> "$facts" || true
 if kill -0 "$app_pid" 2>/dev/null; then
   say 'desktop_process=live'
