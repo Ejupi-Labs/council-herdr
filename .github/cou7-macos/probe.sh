@@ -76,6 +76,7 @@ cp "$harness/.github/cou7-macos/delegate-plan-replay.json" "$evidence/offline-de
 cp "$harness/.github/cou7-macos/delegate-shift-replay.json" "$evidence/offline-delegate-shift-replay.json"
 cp "$harness/.github/cou7-macos/redact-delegate-replay.json" "$evidence/offline-redact-delegate-replay.json"
 cp "$harness/.github/cou7-macos/collector-client-replay.json" "$evidence/offline-collector-client-replay.json"
+cp "$harness/.github/cou7-macos/field-fallback-replay.json" "$evidence/offline-field-fallback-replay.json"
 say 'harness_project_path=physical_temporary_root'
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"

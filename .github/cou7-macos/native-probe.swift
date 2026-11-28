@@ -88,6 +88,54 @@ func actorScan(_ target: pid_t, _ name: String, _ expectedRole: String) -> Actor
     return ActorScan(error:error, windowCount:windows.count, found:found, visited:visited, truncated:!queue.isEmpty)
 }
 
+func verifyVisibleField(_ target:pid_t, _ control:String, _ point:CGPoint, _ rect:[String:Double], _ requestId:Int) -> Bool {
+    guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted(),
+          let root=ProcessInfo.processInfo.environment["COU7_ROOT"],
+          let harness=ProcessInfo.processInfo.environment["COU7_HARNESS"],
+          let node=ProcessInfo.processInfo.environment["COU7_NODE"] else { return false }
+    let scratch=URL(fileURLWithPath:root).appendingPathComponent("field-verify-\(requestId).png")
+    let done=DispatchSemaphore(value:0)
+    var captured=false,frame=CGRect.zero,windowId:CGWindowID=0,width=0,height=0
+    SCShareableContent.getExcludingDesktopWindows(true,onScreenWindowsOnly:true) { content,error in
+        guard let content,error == nil else { done.signal(); return }
+        let windows=content.windows.filter { $0.owningApplication?.processID == target && $0.frame.width > 100 && $0.frame.height > 100 }
+        guard windows.count == 1 else { done.signal(); return }
+        let window=windows[0],filter=SCContentFilter(desktopIndependentWindow:window),config=SCStreamConfiguration()
+        config.width=max(1,Int(window.frame.width));config.height=max(1,Int(window.frame.height))
+        SCScreenshotManager.captureImage(contentFilter:filter,configuration:config) { image,error in
+            guard let image,error == nil,let output=CGImageDestinationCreateWithURL(scratch as CFURL,"public.png" as CFString,1,nil) else { done.signal(); return }
+            CGImageDestinationAddImage(output,image,nil);captured=CGImageDestinationFinalize(output)
+            frame=window.frame;windowId=window.windowID;width=image.width;height=image.height;done.signal()
+        }
+    }
+    guard done.wait(timeout:.now() + 12) == .success,captured,width == Int(frame.width),height == Int(frame.height) else { return false }
+    defer { try? FileManager.default.removeItem(at:scratch) }
+    let info=(CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]]) ?? []
+    let entry=info.first { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) && ($0[kCGWindowNumber as String] as? Int) == Int(windowId) }
+    var boundsMatch=false
+    if let b=entry?[kCGWindowBounds as String] as? [String:Any],let x=b["X"] as? Double,let y=b["Y"] as? Double,
+       let w=b["Width"] as? Double,let h=b["Height"] as? Double { boundsMatch = CGRect(x:x,y:y,width:w,height:h) == frame }
+    var hits=true
+    for _ in 0..<2 {
+        var element:AXUIElement?,pid:pid_t=0
+        let error=AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&element)
+        let pidError=element.map { AXUIElementGetPid($0,&pid) } ?? .failure
+        if error != .success || pidError != .success || pid != target { hits=false }
+    }
+    let front=DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+    let meta:[String:Any] = ["point":[Double(point.x),Double(point.y)],"origin":[Double(frame.minX),Double(frame.minY)],"rect":rect,
+        "windowOwned":entry != nil,"windowBoundsUnchanged":boundsMatch,"frontmost":front,"hitTargetTwice":hits,"cachedOwnerVerified":true]
+    guard let data=try? JSONSerialization.data(withJSONObject:meta),let json=String(data:data,encoding:.utf8) else { return false }
+    let helper=Process(),output=Pipe();helper.executableURL=URL(fileURLWithPath:node)
+    helper.arguments=["\(harness)/.github/cou7-macos/field-fallback-plan.cjs",scratch.path,"\(harness)/.github/cou7-macos",control,json]
+    helper.standardOutput=output;helper.standardError=FileHandle.nullDevice
+    do {
+        try helper.run();helper.waitUntilExit();let bytes=output.fileHandleForReading.readDataToEndOfFile()
+        guard helper.terminationStatus == 0,let result=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any] else { return false }
+        return result["matched"] as? Bool == true
+    } catch { return false }
+}
+
 func startActorServer(_ target: pid_t) {
     let signals = ActorSignals()
     let callback: AXObserverCallback = { _, _, _, refcon in
@@ -157,12 +205,22 @@ func startActorServer(_ target: pid_t) {
                     }
                     cacheUsed = matches.count == 1
                 }
-                guard queue.isEmpty, matches.count == 1 else {
+                var visualFallback = false
+                if queue.isEmpty && matches.isEmpty {
+                    let oldRects = cachedFields.map { $0.1 }.filter { r in
+                        guard let x=r["x"],let y=r["y"],let w=r["width"],let h=r["height"] else { return false }
+                        return CGRect(x:x,y:y,width:w,height:h).contains(fieldPoint)
+                    }
+                    if oldRects.count == 1 { visualFallback = verifyVisibleField(target,control,fieldPoint,oldRects[0],id) }
+                }
+                guard queue.isEmpty, matches.count == 1 || visualFallback else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_nonunique", "eventCount":0, "matches":matches.count, "cachedFields":cachedFields.count]); continue
                 }
-                var fieldOwner:pid_t = 0
-                guard AXUIElementGetPid(matches[0], &fieldOwner) == .success, fieldOwner == target else {
-                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_pid_mismatch", "eventCount":0]); continue
+                if let element=matches.first {
+                    var fieldOwner:pid_t = 0
+                    guard AXUIElementGetPid(element, &fieldOwner) == .success, fieldOwner == target else {
+                        emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_pid_mismatch", "eventCount":0]); continue
+                    }
                 }
                 var hit:AXUIElement?,hitOwner:pid_t = 0
                 let hitError=AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(fieldPoint.x),Float(fieldPoint.y),&hit)
@@ -174,8 +232,8 @@ func startActorServer(_ target: pid_t) {
                 var discarded = 0
                 while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
                 var subscription:AXError = .failure
-                if let observer = signals.observer {
-                    subscription = AXObserverAddNotification(observer,matches[0],kAXValueChangedNotification as CFString,Unmanaged.passUnretained(signals).toOpaque())
+                if let observer = signals.observer,let element=matches.first {
+                    subscription = AXObserverAddNotification(observer,element,kAXValueChangedNotification as CFString,Unmanaged.passUnretained(signals).toOpaque())
                 }
                 var events:[CGEvent] = []
                 for unit in fixture.utf16 {
@@ -200,6 +258,7 @@ func startActorServer(_ target: pid_t) {
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"native_unicode_key_events",
                       "control":control, "eventCount":events.count, "fixtureCharacters":events.count / 2, "repeatAllowed":false,
                       "cachedFieldUsed":cacheUsed, "systemAXHitMatchesTarget":true,
+                      "freshVisualFallbackUsed":visualFallback,
                       "notificationSubscription":subscription.rawValue, "notificationObserved":notification == .success,
                       "priorSignalsDiscarded":discarded, "boundedWaitSeconds":3])
                 continue
@@ -234,7 +293,8 @@ func startActorServer(_ target: pid_t) {
                     let title=axValue(element,kAXTitleAttribute).1 as? String ?? ""
                     let description=axValue(element,kAXDescriptionAttribute).1 as? String ?? ""
                     if op == "inspect_delegate" && ["AXTextField","AXTextArea"].contains(role) {
-                        if let rect=axRect(element) { delegateFields.append((element,rect)) }
+                        var owner:pid_t = 0
+                        if let rect=axRect(element),AXUIElementGetPid(element,&owner) == .success,owner == target { delegateFields.append((element,rect)) }
                         let (valueError,value)=axValue(element,kAXValueAttribute)
                         var settable:DarwinBoolean = false
                         let settableError=AXUIElementIsAttributeSettable(element,kAXValueAttribute as CFString,&settable)
@@ -278,7 +338,8 @@ func startActorServer(_ target: pid_t) {
                     let description = (axValue(element, kAXDescriptionAttribute).1 as? String) ?? ""
                     if role == "AXTextField" || role == "AXTextArea" {
                         fields += 1
-                        if let rect = axRect(element) { freshFields.append((element,rect)) }
+                        var owner:pid_t = 0
+                        if let rect = axRect(element),AXUIElementGetPid(element,&owner) == .success,owner == target { freshFields.append((element,rect)) }
                         let (valueError, value) = axValue(element, kAXValueAttribute)
                         var settable: DarwinBoolean = false
                         let settableError = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
