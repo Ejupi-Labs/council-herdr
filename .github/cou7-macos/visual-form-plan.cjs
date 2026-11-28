@@ -5,10 +5,15 @@ function plan(frame,templates,x,y) {
      templates.heading.width!==115||templates.heading.height!==23||templates.role.width!==140||templates.role.height!==23||
      templates.empty.width!==132||templates.empty.height!==25||templates.button.width!==124||templates.button.height!==28)
     return {matched:false,reason:'unexpected_geometry',point:null};
-  const scores={heading:score(frame,templates.heading,78,272),role:score(frame,templates.role,151,338),
-    empty:score(frame,templates.empty,116,486),button:score(frame,templates.button,823,271)};
-  if(Object.values(scores).some(v=>v>3)) return {matched:false,reason:'anchor_mismatch',scores,point:null};
-  return {matched:true,scores,local:[884,285],origin:[x,y],point:[x+884,y+285]};
+  const candidates=[];
+  for(let shift=0;shift<=45;shift++) {
+    const scores={heading:score(frame,templates.heading,78,272+shift),role:score(frame,templates.role,151,338+shift),
+      empty:score(frame,templates.empty,116,486+shift),button:score(frame,templates.button,823,271+shift)};
+    if(Object.values(scores).every(v=>v<=3)) candidates.push({shift,scores});
+  }
+  if(candidates.length!==1) return {matched:false,reason:'anchors_nonunique_or_missing',candidates:candidates.length,point:null};
+  const {shift,scores}=candidates[0], local=[884,285+shift];
+  return {matched:true,scores,local,origin:[x,y],point:[x+local[0],y+local[1]]};
 }
 function load(dir) {return {heading:png(path.join(dir,'form-list-heading.png')),role:png(path.join(dir,'form-list-role.png')),
   empty:png(path.join(dir,'form-list-empty.png')),button:png(path.join(dir,'form-list-new.png'))};}

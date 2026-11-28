@@ -144,8 +144,10 @@ func startActorServer(_ target: pid_t) {
                             "valueSettable":settable.boolValue, "settableError":settableError.rawValue, "rect":axRect(element) as Any? ?? NSNull()])
                     } else if allow.contains(title) || allow.contains(description) {
                         let (_, enabled) = axValue(element, kAXEnabledAttribute)
+                        let (selectedError, selected) = axValue(element, kAXSelectedAttribute)
                         controls.append(["role":role, "title":allow.contains(title) ? title : "redacted",
                             "description":allow.contains(description) ? description : "redacted", "enabled":enabled as Any? ?? NSNull(),
+                            "selected":selected as Any? ?? NSNull(), "selectedError":selectedError.rawValue,
                             "rect":axRect(element) as Any? ?? NSNull()])
                     }
                     if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
