@@ -150,16 +150,32 @@ DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
                   "targetExecutingCpuType":targetApp.executableArchitecture,
                   "firstFailure":ok ? NSNull() : "target_native_focus_postcondition_absent"])
             if ok && mode == "navigate" {
-                var queue = [targetWindows[0]]
+                let (freshError, freshRaw) = axValue(appElement, kAXWindowsAttribute)
+                let freshWindows = (freshRaw as? [AXUIElement]) ?? []
+                guard freshError == .success, freshWindows.count == 1 else {
+                    emit(["stage":"native_navigation", "pass":false, "firstFailure":"fresh_AX_window_unavailable_or_nonunique", "axError":freshError.rawValue, "windowCount":freshWindows.count])
+                    window.close(); exit(0)
+                }
+                var queue = [freshWindows[0]]
                 var matches: [AXUIElement] = []
                 var visited = 0
+                var roles: [String: Int] = [:]
+                var knownLabels: [[String: String]] = []
+                let (rootChildrenError, _) = axValue(freshWindows[0], kAXChildrenAttribute)
                 while !queue.isEmpty && visited < 1200 {
                     let element = queue.removeFirst(); visited += 1
                     let title = axValue(element, kAXTitleAttribute).1 as? String
                     let role = axValue(element, kAXRoleAttribute).1 as? String
+                    roles[role ?? "unknown", default: 0] += 1
+                    if let title, ["Workspace", "Work items", "New work item"].contains(title) {
+                        knownLabels.append(["title":title,"role":role ?? "unknown"])
+                    }
                     if title == "Work items" && role == "AXRadioButton" { matches.append(element) }
                     if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
                 }
+                emit(["stage":"navigation_AX_snapshot", "visited":visited, "roles":roles,
+                      "knownLabels":knownLabels, "rootChildrenError":rootChildrenError.rawValue,
+                      "windowReacquired":true, "truncated":!queue.isEmpty])
                 guard queue.isEmpty, matches.count == 1 else {
                     emit(["stage":"native_navigation", "pass":false, "firstFailure":"work_items_control_not_unique", "count":matches.count, "truncated":!queue.isEmpty])
                     window.close(); exit(0)

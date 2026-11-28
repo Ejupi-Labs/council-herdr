@@ -41,6 +41,7 @@ trap summary EXIT
 cp "$harness/.github/cou7-macos/session-replay.json" "$evidence/offline-session-replay.json"
 cp "$harness/.github/cou7-macos/ui-gate-replay.json" "$evidence/offline-ui-gate-replay.json"
 cp "$harness/.github/cou7-macos/navigation-replay.json" "$evidence/offline-navigation-replay.json"
+cp "$harness/.github/cou7-macos/refocus-replay.json" "$evidence/offline-refocus-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -208,7 +209,12 @@ const fs=require('fs');try{const a=fs.readFileSync(process.argv[2],'utf8').trim(
 NODE
               ui=work_items_navigation_sent_item_actions_not_run
               first=native_work_item_creation_harness_required
-            else ui=work_items_navigation_unconfirmed; first=work_items_navigation_unconfirmed; fi
+            else
+              ui=work_items_navigation_unconfirmed; first=work_items_navigation_unconfirmed
+              run navigation_failure_shot 20 "$app" shot "$evidence/navigation-failure-internal.png" || true
+              run navigation_failure_AX 20 "$root/native-probe" inspect "$app_pid" || true
+              cat "$root/navigation_failure_AX.out" >> "$facts" 2>/dev/null || true
+            fi
           else ui=work_items_navigation_probe_failed; first=work_items_navigation_probe_failed; fi
         else ui=desktop_mod_open_failed; first=desktop_mod_open_failed; diagnostic desktop_mod_open_error "$root/desktop_mod_open.err"; fi
       else ui=desktop_space_new_failed; first=desktop_space_new_failed; diagnostic desktop_space_new_error "$root/desktop_space_new.err"; fi
