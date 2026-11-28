@@ -14,7 +14,7 @@ const [native, app, targetPid, project, evidence, initialInspection] = process.a
 const actor = spawn(native, ['server', targetPid], { stdio: ['pipe', 'pipe', 'ignore'] });
 const lines = createInterface({ input: actor.stdout });
 const seen = [], waiters = new Set();
-let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false, delegateFormObserved = false, actorVerified = false, delegationAttempts = 0, delegationGestures = 0;
+let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false, delegateFormObserved = false, actorVerified = false, delegationAttempts = 0, delegationGestures = 0, deliveryVerified = false;
 const log = value => process.stdout.write(JSON.stringify(value) + '\n');
 function publish(value) {
   seen.push(value); log(value);
@@ -256,14 +256,35 @@ try {
               state:item?.state ?? null,linked:item?.job?.linked ?? false,sessionId:item?.job?.sessionId ?? null,deliveryState:item?.job?.deliveryState ?? null}); } catch {}
           throw new Error('delegation_delivery_unconfirmed');
         }
+        deliveryVerified = true;
         ui=confirmation?.ok===true && confirmation.gestureCount===1 ? 'delegation_result_verified' : 'delegation_result_gesture_unconfirmed';
         first='workspace_reopen_not_attempted';
+        const overlayState = async label => {
+          const result=await appCommand(label,['status']);
+          try { const overlays=JSON.parse(result.stdout).overlays;return result.ok && Array.isArray(overlays) ? overlays.includes('council') : null; } catch { return null; }
+        };
+        const beforeClose=await overlayState('overlay_before_close');
+        if (beforeClose !== true) throw new Error('overlay_before_close_unconfirmed');
+        if (!(await appCommand('workspace_close',['do','mod.open','--name','council'])).ok) throw new Error('workspace_close_command_failed');
+        const afterClose=await overlayState('overlay_after_close');
+        log({stage:'workspace_close_observation',interface:'Desktop_command_readonly_status',before:beforeClose,after:afterClose});
+        if (afterClose !== false) throw new Error('workspace_close_unconfirmed');
+        if (!(await appCommand('workspace_reopen',['do','mod.open','--name','council'])).ok) throw new Error('workspace_reopen_command_failed');
+        const afterReopen=await overlayState('overlay_after_reopen');
+        log({stage:'workspace_reopen_observation',interface:'Desktop_command_readonly_status',present:afterReopen});
+        if (afterReopen !== true) throw new Error('workspace_reopen_unconfirmed');
+        const workspaceTab=await request('wait','Work items','AXRadioButton');
+        const reopenedCapture=await request('capture','reopened');
+        log({stage:'reopened_window_observation',interface:'native_AX_and_ScreenCaptureKit',workspaceTabObserved:workspaceTab.ok === true,captured:reopenedCapture.ok === true});
+        if (!reopenedCapture.ok) throw new Error('reopened_window_capture_failed');
+        ui=confirmation?.ok===true && confirmation.gestureCount===1 ? 'delegation_result_workspace_reopened' : 'delegation_result_gesture_unconfirmed';
+        first='reopened_handoff_not_observed';
       }
     }
   }
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
-  ui = delegationAttempts && delegationGestures !== 0 ? 'delegation_outcome_unconfirmed' : actorVerified ? 'actor_verified_confirmation_not_sent' : delegateFormObserved ? 'delegate_form_open_actor_unconfirmed' : createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
+  ui = deliveryVerified ? 'delegation_result_reopen_unconfirmed' : delegationAttempts && delegationGestures !== 0 ? 'delegation_outcome_unconfirmed' : actorVerified ? 'actor_verified_confirmation_not_sent' : delegateFormObserved ? 'delegate_form_open_actor_unconfirmed' : createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
   if (overlayOpened) {
     try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
     await appCommand('failure_shot', ['shot', `${process.env.COU7_ROOT}/failure-internal.png`]);

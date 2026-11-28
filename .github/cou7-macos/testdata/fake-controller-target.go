@@ -21,8 +21,12 @@ func main() {
     fmt.Println(`{"titleExact":true,"criteriaExact":true}`); return
   }
   if strings.Contains(strings.ToLower(filepath.Base(os.Args[0])), "fakeapp") {
-    if len(os.Args) > 1 && os.Args[1] == "status" { fmt.Println(`{"overlays":["council"]}`); return }
+    if len(os.Args) > 1 && os.Args[1] == "status" {
+      overlay := os.Getenv("COU7_FAKE_OVERLAY_FILE"); if overlay == "" { fmt.Println(`{"overlays":["council"]}`); return }
+      if _,err:=os.Stat(overlay);err==nil { fmt.Println(`{"overlays":["council"]}`) } else { fmt.Println(`{"overlays":[]}`) }; return
+    }
     if len(os.Args) > 2 && os.Args[2] == "space.new" { fmt.Println(`{"terminal":"t2"}`); return }
+    if len(os.Args) > 2 && os.Args[2] == "mod.open" { overlay:=os.Getenv("COU7_FAKE_OVERLAY_FILE");if overlay!="" {if _,err:=os.Stat(overlay);err==nil {_=os.Remove(overlay)} else {_=os.WriteFile(overlay,[]byte("open"),0600)}};fmt.Println(`{}`);return }
     fmt.Println(`{}`); return
   }
   output(map[string]any{"stage":"preflight","axTrusted":true,"postEvent":true,"onConsole":true,"loginDone":true,"displayCount":1})

@@ -499,7 +499,7 @@ func startActorServer(_ target: pid_t) {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail","delegate","actor"].contains(captureName) else {
+                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail","delegate","actor","reopened"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -526,7 +526,7 @@ func startActorServer(_ target: pid_t) {
                             done.signal(); return
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
-                        if ["title","form","role","detail","delegate","actor","failure"].contains(captureName) {
+                        if ["title","form","role","detail","delegate","actor","reopened","failure"].contains(captureName) {
                             guard let root = ProcessInfo.processInfo.environment["COU7_ROOT"],
                                   let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
                                   let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {
@@ -543,7 +543,7 @@ func startActorServer(_ target: pid_t) {
                             let helper = Process()
                             helper.executableURL = URL(fileURLWithPath:node)
                             let delegateView = ["delegate","actor"].contains(captureName)
-                            let redactionTop = captureName == "detail" ? 530 : delegateView ? 244 : 315 + formYOffset
+                            let redactionTop = ["detail","reopened"].contains(captureName) ? 530 : delegateView ? 244 : 315 + formYOffset
                             helper.arguments = delegateView ? ["\(harness)/.github/cou7-macos/redact-delegate.cjs", scratch.path, url.path, "\(harness)/.github/cou7-macos"] :
                                 ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(redactionTop), "900"]
                             let output = Pipe()
@@ -555,8 +555,8 @@ func startActorServer(_ target: pid_t) {
                                       let report=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
                                       report["verified"] as? Bool == true, let redactionRight=report["right"] as? Int else { throw NSError(domain:"cou7_redaction", code:1) }
                                 result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
-                                          "redactedBand":true, "redactedPathBand":captureName != "failure",
-                                          "syntheticPathMayRemain":captureName == "failure", "redactionTop":redactionTop,"redactionRight":redactionRight]
+                                          "redactedBand":true, "redactedPathBand":(["failure","reopened"].contains(captureName) == false),
+                                          "syntheticPathMayRemain":["failure","reopened"].contains(captureName), "redactionTop":redactionTop,"redactionRight":redactionRight]
                             } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
                             try? FileManager.default.removeItem(at:scratch)
                             done.signal(); return

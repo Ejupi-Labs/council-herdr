@@ -12,7 +12,7 @@ export HERDR_APP_HOME="$root/home/config/herdr-app" HC_SESSION="cou7-macos-${GIT
 export DO_NOT_TRACK=1 HERDR_TELEMETRY=0 PATH="$root/bin:$PATH"
 export COU7_EVIDENCE="$evidence"
 export COU7_HARNESS="$harness"
-unset HC_SOCKET HC_TERMINAL_ID NODE_OPTIONS COU7_OBSERVER COU7_VISION COU7_FAKE_SCENARIO COU7_FAKE_EVIDENCE COU7_FAKE_ROLE_FRAME COU7_FAKE_UNSELECTED_FRAME COU7_FAKE_DELEGATE_FRAME COU7_FAKE_ACTOR_FRAME COU7_FAKE_COLLECTOR COU7_FAKE_CONFIRM_MARKER
+unset HC_SOCKET HC_TERMINAL_ID NODE_OPTIONS COU7_OBSERVER COU7_VISION COU7_FAKE_SCENARIO COU7_FAKE_EVIDENCE COU7_FAKE_ROLE_FRAME COU7_FAKE_UNSELECTED_FRAME COU7_FAKE_DELEGATE_FRAME COU7_FAKE_ACTOR_FRAME COU7_FAKE_COLLECTOR COU7_FAKE_CONFIRM_MARKER COU7_FAKE_OVERLAY_FILE
 socket_dir=$(mktemp -d /tmp/c7.XXXXXXXX) || exit 1
 chmod 700 "$socket_dir"
 export HC_SOCKET="$socket_dir/c.sock"
@@ -78,6 +78,7 @@ cp "$harness/.github/cou7-macos/redact-delegate-replay.json" "$evidence/offline-
 cp "$harness/.github/cou7-macos/collector-client-replay.json" "$evidence/offline-collector-client-replay.json"
 cp "$harness/.github/cou7-macos/field-fallback-replay.json" "$evidence/offline-field-fallback-replay.json"
 cp "$harness/.github/cou7-macos/confirm-plan-replay.json" "$evidence/offline-confirm-plan-replay.json"
+cp "$harness/.github/cou7-macos/native-delivery-replay.json" "$evidence/offline-native-delivery-replay.json"
 say 'harness_project_path=physical_temporary_root'
 say 'harness_test_overrides=unset'
 say "harness_sha=$GITHUB_SHA"
