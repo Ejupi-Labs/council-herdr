@@ -171,9 +171,13 @@ func startActorServer(_ target: pid_t) {
                 let hitClass = hitError != .success || hitPidError != .success ? "unavailable" : hitPid == target ? "target" : hitPid == getpid() ? "actor" : "other"
                 let hitRole = hitElement.flatMap { axValue($0, kAXRoleAttribute).1 as? String } ?? "unavailable"
                 let hitTitleMatches = hitElement.flatMap { axValue($0, kAXTitleAttribute).1 as? String } == "Work items"
-                guard let top = hits.first,
-                      topOwned, topWindowMatches,
-                      let current = top[kCGWindowBounds as String] as? [String: Any],
+                var secondElement: AXUIElement?
+                let secondError = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(click.x), Float(click.y), &secondElement)
+                var secondPid: pid_t = 0
+                let secondPidError = secondElement.map { AXUIElementGetPid($0, &secondPid) } ?? .failure
+                let systemHitVerified = hitClass == "target" && secondError == .success && secondPidError == .success && secondPid == target
+                guard let current = targetInfo?[kCGWindowBounds as String] as? [String: Any],
+                      targetRank != nil, systemHitVerified,
                       let x = current["X"] as? Double, let y = current["Y"] as? Double,
                       let w = current["Width"] as? Double, let h = current["Height"] as? Double,
                       CGRect(x:x,y:y,width:w,height:h) == frame,
@@ -188,12 +192,14 @@ func startActorServer(_ target: pid_t) {
                           "targetRank":targetRank as Any? ?? NSNull(), "targetBounds":targetInfo?[kCGWindowBounds as String] as Any? ?? NSNull(),
                           "axHitError":hitError.rawValue, "axHitPidError":hitPidError.rawValue, "axHitClass":hitClass,
                           "axHitRole":hitRole, "axHitTitleMatches":hitTitleMatches,
+                          "secondAxHitError":secondError.rawValue, "secondAxHitPidError":secondPidError.rawValue,
+                          "secondAxHitMatchesTarget":secondPid == target,
                           "frame":["x":frame.minX,"y":frame.minY,"width":frame.width,"height":frame.height], "point":point]); continue
                 }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),
-                      "targetWindowTopmost":true, "targetGeometryUnchanged":true])
+                      "systemAXHitMatchesTargetTwice":true, "rawWindowListTargetRank":targetRank as Any? ?? NSNull(), "targetGeometryUnchanged":true])
                 continue
             }
             if op == "capture" {
@@ -255,6 +261,7 @@ func startActorServer(_ target: pid_t) {
             if op == "wait" {
                 let deadline = DispatchTime.now() + .seconds(12)
                 while scan.error == .success && scan.windowCount == 1 && !scan.truncated && scan.found.isEmpty {
+                    if DispatchTime.now().uptimeNanoseconds >= deadline.uptimeNanoseconds { scan = actorScan(target, name, expectedRole); break }
                     let outcome = signals.semaphore.wait(timeout:deadline)
                     if outcome == .success { eventCount += 1 }
                     scan = actorScan(target, name, expectedRole)
