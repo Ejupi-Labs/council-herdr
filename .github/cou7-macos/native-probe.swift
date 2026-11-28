@@ -160,6 +160,10 @@ func startActorServer(_ target: pid_t) {
                 }
                 let topOwned = (hits.first?[kCGWindowOwnerPID as String] as? Int) == Int(target)
                 let topWindowMatches = (hits.first?[kCGWindowNumber as String] as? Int) == Int(windowID)
+                let targetRank = hits.firstIndex { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) && ($0[kCGWindowNumber as String] as? Int) == Int(windowID) }
+                let topOwner = hits.first?[kCGWindowOwnerPID as String] as? Int
+                let topClass = topOwner == nil ? "none" : topOwner == Int(target) ? "target" : topOwner == Int(getpid()) ? "actor" : "other"
+                let targetInfo = info.first { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) && ($0[kCGWindowNumber as String] as? Int) == Int(windowID) }
                 guard let top = hits.first,
                       topOwned, topWindowMatches,
                       let current = top[kCGWindowBounds as String] as? [String: Any],
@@ -170,7 +174,11 @@ func startActorServer(_ target: pid_t) {
                       let down = CGEvent(mouseEventSource:nil, mouseType:.leftMouseDown, mouseCursorPosition:click, mouseButton:.left),
                       let up = CGEvent(mouseEventSource:nil, mouseType:.leftMouseUp, mouseCursorPosition:click, mouseButton:.left) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_hit_or_geometry_guard_failed",
-                          "topmostOwned":topOwned, "windowIdMatches":topWindowMatches, "frameWidth":frame.width, "frameHeight":frame.height]); continue
+                          "topmostOwned":topOwned, "windowIdMatches":topWindowMatches, "topClass":topClass,
+                          "topLayer":hits.first?[kCGWindowLayer as String] as Any? ?? NSNull(),
+                          "topAlpha":hits.first?[kCGWindowAlpha as String] as Any? ?? NSNull(),
+                          "targetRank":targetRank as Any? ?? NSNull(), "targetBounds":targetInfo?[kCGWindowBounds as String] as Any? ?? NSNull(),
+                          "frame":["x":frame.minX,"y":frame.minY,"width":frame.width,"height":frame.height], "point":point]); continue
                 }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,

@@ -48,6 +48,8 @@ cp "$harness/.github/cou7-macos/controller-replay.json" "$evidence/offline-contr
 cp "$harness/.github/cou7-macos/loading-replay.json" "$evidence/offline-loading-replay.json"
 cp "$harness/.github/cou7-macos/observer-replay.json" "$evidence/offline-observer-replay.json"
 cp "$harness/.github/cou7-macos/visual-plan-replay.json" "$evidence/offline-visual-plan-replay.json"
+cp "$harness/.github/cou7-macos/hit-replay.json" "$evidence/offline-hit-replay.json"
+cp "$harness/.github/cou7-macos/collector-replay.json" "$evidence/offline-collector-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -116,6 +118,15 @@ run installed_help 30 "$nodebin" "$pkg/bin/council.js" --help || fatal installed
 run mod_install 40 "$nodebin" "$pkg/herdr/install.js" --app-home "$HERDR_APP_HOME" || fatal mod_install_failed
 [ -f "$HERDR_APP_HOME/mods/council/.council-install.json" ] || fatal mod_receipt_missing
 cli_bin="$HERDR_APP_HOME/mods/council/engine/bin/council.js"
+export COU7_ROOT="$root" COU7_PROJECT="$root/project" COU7_CLI="$cli_bin"
+export COU7_FIXTURE="$harness/.github/cou7-macos/participant.mjs"
+printf '%s\n' '# macOS Native Checkpoint' > "$root/project/README.md"
+cat > "$root/bin/junie" <<'SH'
+#!/bin/sh
+printf '%s\n' resolved >> "$COU7_ROOT/fixture-launches.txt"
+exec "$COU7_NODE" "$COU7_FIXTURE" "$@"
+SH
+chmod 700 "$root/bin/junie"
 run installed_doctor 40 "$nodebin" "$cli_bin" doctor || fatal installed_doctor_failed
 if run installed_mod_check 45 "$app" check "$HERDR_APP_HOME/mods/council"; then package=pass; else package=mod_check_failed; fi
 if (cd "$root/project" && run installed_work_item_list 30 "$nodebin" "$cli_bin" work-item list); then cli=pass_readonly; else cli=readback_failed; fi
@@ -127,15 +138,21 @@ if (cd "$root" && run core_start 45 "$hc" server start) && run core_status 20 "$
   node - "$root/core_status.out" >> "$facts" <<'NODE'
 try{const s=JSON.parse(require('fs').readFileSync(process.argv[2]));console.log(JSON.stringify({stage:'core_status',version:s.version,live:s.live,finished:s.finished}))}catch{console.log('core_status_parse=failed')}
 NODE
-  printf '%s\n' 'console.log("COU7_MAC_CORE_TRANSPORT_OK")' > "$root/core-probe.cjs"
+  cat > "$root/core-probe.cjs" <<'NODE'
+const {spawnSync}=require('node:child_process');
+const path=require('node:path');
+const r=spawnSync('/usr/bin/which',['junie'],{encoding:'utf8'});
+console.log('COU7_MAC_CORE_TRANSPORT_OK');
+console.log('COU7_FIXTURE_LAUNCHER_RESOLVED='+(r.status===0&&r.stdout.trim()===path.join(process.env.COU7_ROOT,'bin','junie')));
+NODE
   if run core_run 35 "$hc" run --bg --json --name cou7-mac-core-probe --cwd "$root/project" -- "$nodebin" "$root/core-probe.cjs"; then
     address=$(node -e 'try{const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(/^t[0-9a-z]+$/.test(x.address))console.log(x.address)}catch{}' "$root/core_run.out")
     if [ -n "$address" ] && run core_wait 40 "$hc" wait --json "$address" --timeout 30 && run core_read 20 "$hc" read --lines 5 "$address"; then
       node - "$root/core_wait.out" "$root/core_read.out" >> "$facts" <<'NODE'
-const fs=require('fs');try{const w=JSON.parse(fs.readFileSync(process.argv[2]));const mark=fs.readFileSync(process.argv[3],'utf8').includes('COU7_MAC_CORE_TRANSPORT_OK');console.log(JSON.stringify({stage:'core_transport',address:w.address??w.terminal,ended:w.ended,reason:w.reason,exitCode:w.exit_code,markerObserved:mark,pass:w.ended===true&&w.reason==='exit'&&w.exit_code===0&&mark}))}catch{console.log('core_transport_parse=failed')}
+const fs=require('fs');try{const w=JSON.parse(fs.readFileSync(process.argv[2]));const text=fs.readFileSync(process.argv[3],'utf8'),mark=text.includes('COU7_MAC_CORE_TRANSPORT_OK'),launcher=text.includes('COU7_FIXTURE_LAUNCHER_RESOLVED=true');console.log(JSON.stringify({stage:'core_transport',address:w.address??w.terminal,ended:w.ended,reason:w.reason,exitCode:w.exit_code,markerObserved:mark,fixtureLauncherResolved:launcher,pass:w.ended===true&&w.reason==='exit'&&w.exit_code===0&&mark&&launcher}))}catch{console.log('core_transport_parse=failed')}
 NODE
       if node - "$root/core_wait.out" "$root/core_read.out" <<'NODE'
-const fs=require('fs');try{const w=JSON.parse(fs.readFileSync(process.argv[2]));process.exit(w.ended===true&&w.reason==='exit'&&w.exit_code===0&&fs.readFileSync(process.argv[3],'utf8').includes('COU7_MAC_CORE_TRANSPORT_OK')?0:1)}catch{process.exit(1)}
+const fs=require('fs');try{const w=JSON.parse(fs.readFileSync(process.argv[2])),t=fs.readFileSync(process.argv[3],'utf8');process.exit(w.ended===true&&w.reason==='exit'&&w.exit_code===0&&t.includes('COU7_MAC_CORE_TRANSPORT_OK')&&t.includes('COU7_FIXTURE_LAUNCHER_RESOLVED=true')?0:1)}catch{process.exit(1)}
 NODE
       then core=pass_controlled_transport; run core_remove_finished 20 "$hc" rm "$address" || true; else core=transport_incomplete; fi
     else core=wait_or_read_failed; fi
