@@ -55,6 +55,7 @@ cp "$harness/.github/cou7-macos/system-hit-replay.json" "$evidence/offline-syste
 cp "$harness/.github/cou7-macos/form-plan-replay.json" "$evidence/offline-form-plan-replay.json"
 cp "$harness/.github/cou7-macos/input-plan-replay.json" "$evidence/offline-input-plan-replay.json"
 cp "$harness/.github/cou7-macos/redaction-replay.json" "$evidence/offline-redaction-replay.json"
+cp "$harness/.github/cou7-macos/input-event-replay.json" "$evidence/offline-input-event-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"

@@ -444,10 +444,12 @@ DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
         emit(["stage":"native_input", "pass":false, "firstFailure":"event_creation_failed", "eventPosted":false])
         window.close(); exit(0)
     }
-    down.post(tap:.cghidEventTap)
-    up.post(tap:.cghidEventTap)
-    DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
-        let observed = field.stringValue == "a"
+    var inputCompleted = false
+    var inputObserver: NSObjectProtocol?
+    let finishInput: (Bool) -> Void = { observed in
+        guard !inputCompleted else { return }
+        inputCompleted = true
+        if let inputObserver { NotificationCenter.default.removeObserver(inputObserver) }
         emit(["stage":"native_input", "pass":observed, "firstFailure":observed ? NSNull() : "key_postcondition_absent",
               "eventPosted":true, "ownedWindowVisible":visible, "ownedWindowKey":key, "ownProcessFrontmost":front])
         if observed && mode == "textprobe" {
@@ -580,5 +582,11 @@ DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
             window.close(); exit(0)
         }
     }
+    inputObserver = NotificationCenter.default.addObserver(forName:NSControl.textDidChangeNotification, object:field, queue:.main) { _ in
+        if field.stringValue == "a" { finishInput(true) }
+    }
+    down.post(tap:.cghidEventTap)
+    up.post(tap:.cghidEventTap)
+    DispatchQueue.main.asyncAfter(deadline:.now() + 5) { finishInput(field.stringValue == "a") }
 }
 application.run()
