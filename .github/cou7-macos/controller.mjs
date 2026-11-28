@@ -12,7 +12,7 @@ const [native, app, targetPid, project, evidence, initialInspection] = process.a
 const actor = spawn(native, ['server', targetPid], { stdio: ['pipe', 'pipe', 'ignore'] });
 const lines = createInterface({ input: actor.stdout });
 const seen = [], waiters = new Set();
-let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false;
+let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false, delegateFormObserved = false;
 const log = value => process.stdout.write(JSON.stringify(value) + '\n');
 function publish(value) {
   seen.push(value); log(value);
@@ -171,6 +171,7 @@ try {
     observation:created.observation, id:created.id ?? null, revision:created.revision ?? null,
     title:created.title ?? null, roleId:created.roleId ?? null, criteria:created.criteria ?? null, state:created.state ?? null,
     projectMatches:created.projectMatches ?? false, jobAbsent:created.jobAbsent ?? false,
+    watcherFailed:created.watcherFailed ?? null,
     nativeGestureObserved:save?.ok === true && save.gestureCount === 1, nativeGestureUnknown:gestureUnknown });
   if (!created.pass) throw new Error('save_readback_uncertain');
   createdVerified = true;
@@ -192,10 +193,31 @@ try {
       inspectionComplete:formInspection.ok === true,captured:formImage.ok === true});
     ui = 'work_item_created_delegate_form_open';
     first = confirm.ok && formInspection.ok && formImage.ok ? 'actor_and_confirmation_not_attempted' : 'delegate_form_not_fully_observed';
+    if (confirm.ok && formInspection.ok && formImage.ok) {
+      delegateFormObserved = true;
+      let delegatePlan;
+      try {
+        const result = await exec(process.execPath, [fileURLToPath(new URL('./visual-delegate-plan.cjs',import.meta.url)), `${evidence}/delegate-native.png`, fileURLToPath(new URL('.',import.meta.url)), '0','0','Actor field'], {timeout:10000});
+        delegatePlan = JSON.parse(result.stdout);
+      } catch {}
+      log({stage:'delegate_form_visual_readback',interface:'ScreenCaptureKit',matched:delegatePlan?.matched === true});
+      if (!delegatePlan?.matched) throw new Error('delegate_form_visual_readback_absent');
+      const actorClick = await request('visual_press','Actor field');
+      if (!actorClick.ok || actorClick.gestureCount !== 1) throw new Error('actor_field_focus_gesture_unconfirmed');
+      if (!(await request('focus_info')).ok) throw new Error('actor_focus_ownership_unconfirmed');
+      const actorInput = await request('type_actor_fixture');
+      if (!actorInput.ok || actorInput.fixtureCharacters !== 8) throw new Error('actor_fixture_input_unconfirmed');
+      if (!(await request('capture','actor')).ok) throw new Error('actor_capture_failed');
+      let actorExact = false;
+      try { const value=await exec(vision,[`${evidence}/actor-native.png`,'0','actor'],{timeout:20000});actorExact=JSON.parse(value.stdout).actorExact === true; } catch {}
+      log({stage:'actor_visible_readback',interface:'Vision_owned_window_crop',actorExact});
+      ui = actorExact ? 'work_item_created_actor_verified' : 'delegate_form_open_actor_unconfirmed';
+      first = actorExact ? 'delegation_confirmation_not_attempted' : 'actor_visible_readback_absent';
+    }
   }
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
-  ui = createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
+  ui = delegateFormObserved ? 'delegate_form_open_actor_unconfirmed' : createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
   if (overlayOpened) {
     try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
     await appCommand('failure_shot', ['shot', `${process.env.COU7_ROOT}/failure-internal.png`]);

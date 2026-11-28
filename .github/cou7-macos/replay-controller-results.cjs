@@ -2,12 +2,12 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const load = path => fs.readFileSync(path, 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(JSON.parse);
 const positive = load(process.argv[2]), negative = load(process.argv[3]), ocrMissing = load(process.argv[4]), criteriaMissing = load(process.argv[5]),
- roleUnselected = load(process.argv[6]), saveRejected = load(process.argv[7]), uncertain = load(process.argv[8]), detailMissing = load(process.argv[9]);
+ roleUnselected = load(process.argv[6]), saveRejected = load(process.argv[7]), uncertain = load(process.argv[8]), detailMissing = load(process.argv[9]), actorMissing = load(process.argv[10]);
 const p = positive.find(x => x.stage === 'controller_summary');
 const n = negative.find(x => x.stage === 'controller_summary');
-assert.equal(p.ui, 'work_item_created_delegate_form_open');
+assert.equal(p.ui, 'work_item_created_actor_verified');
 assert.equal(p.workItemMutations, 1);
-assert.equal(positive.filter(x => x.stage === 'actor_response' && x.gestureCount === 1).length, 7);
+assert.equal(positive.filter(x => x.stage === 'actor_response' && x.gestureCount === 1).length, 8);
 assert.equal(n.firstFailure, 'visual_plan_rejected');
 assert.equal(n.workItemMutations, 0);
 assert.equal(negative.filter(x => x.stage === 'actor_response' && x.gestureCount === 1).length, 0);
@@ -23,7 +23,9 @@ assert.equal(uncertain.find(x => x.stage === 'controller_summary').ui, 'save_out
 assert.equal(uncertain.filter(x => x.stage === 'actor_response' && x.control === 'Save work item' && x.gestureCount === 1).length, 1);
 assert.equal(detailMissing.find(x=>x.stage==='controller_summary').firstFailure,'created_detail_not_fully_observed');
 assert.equal(detailMissing.filter(x=>x.stage==='actor_response'&&x.name==='Delegate'&&x.gestureCount===1).length,0);
+assert.equal(actorMissing.find(x=>x.stage==='controller_summary').firstFailure,'actor_visible_readback_absent');
+assert.equal(actorMissing.filter(x=>x.stage==='actor_response'&&x.name==='Confirm delegation'&&x.gestureCount===1).length,0);
 console.log(JSON.stringify({ sourceRun:'https://github.com/Ejupi-Labs/council-herdr/actions/runs/46189212287',
   observed:'focus_cycle_lost_AX_tree', test:'synthetic_subprocesses_only',
-  positive:'one_simulated_save_with_readback', negative:'unselected_rejected_or_uncertain_never_retried', nativeSave:false,
+  positive:'one_simulated_save_and_actor_readback', negative:'unselected_or_missing_actor_never_confirmed', nativeSave:false,
   nativePersistentActor:'unverified_until_runner' }));

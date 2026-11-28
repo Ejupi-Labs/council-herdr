@@ -12,6 +12,10 @@ import (
 func output(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
 func main() {
   if strings.Contains(strings.ToLower(filepath.Base(os.Args[0])), "fakevision") {
+    if len(os.Args)>3 && os.Args[len(os.Args)-1] == "actor" {
+      if os.Getenv("COU7_FAKE_SCENARIO") == "actor_missing" { fmt.Println(`{"actorExact":false}`); os.Exit(1) }
+      fmt.Println(`{"actorExact":true}`); return
+    }
     if os.Getenv("COU7_FAKE_SCENARIO") == "ocr_missing" { fmt.Println(`{"titleExact":false}`); os.Exit(1) }
     if os.Getenv("COU7_FAKE_SCENARIO") == "criteria_missing" && len(os.Args)>3 { fmt.Println(`{"titleExact":true,"criteriaExact":false}`); os.Exit(1) }
     fmt.Println(`{"titleExact":true,"criteriaExact":true}`); return
@@ -31,9 +35,10 @@ func main() {
     id, op, name := r["id"], r["op"], r["name"]
     response := map[string]any{"stage":"actor_response","id":id,"ok":true}
     if op == "quit" { output(response); return }
-    if op == "capture" && (name == "role" || name == "form") {
+    if op == "capture" && (name == "role" || name == "form" || name == "delegate") {
       source := os.Getenv("COU7_FAKE_ROLE_FRAME")
       if name == "form" || os.Getenv("COU7_FAKE_SCENARIO") == "role_unselected" { source = os.Getenv("COU7_FAKE_UNSELECTED_FRAME") }
+      if name == "delegate" { source = os.Getenv("COU7_FAKE_DELEGATE_FRAME") }
       file := fmt.Sprintf("%s-native.png",name)
       frame, err := os.ReadFile(source); if err != nil { response["ok"] = false } else if os.WriteFile(filepath.Join(os.Getenv("COU7_FAKE_EVIDENCE"),file),frame,0600) != nil { response["ok"] = false }
     }
@@ -43,12 +48,13 @@ func main() {
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
-      allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item"
+      allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item" || name == "Actor field"
       if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !(name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,385}; if name == "Save work item" { saved = true } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
     if op == "focus_info" { response["role"] = "AXTextField" }
     if op == "type_title_fixture" { response["fixtureCharacters"] = 23 }
     if op == "type_criteria_fixture" { response["fixtureCharacters"] = 52 }
+    if op == "type_actor_fixture" { response["fixtureCharacters"] = 8 }
     if op == "press" {
       pressed = true; response["gestureCount"] = 1
       if name == "Delegate" { delegating = true }

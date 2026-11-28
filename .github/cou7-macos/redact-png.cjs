@@ -11,12 +11,12 @@ function writePixels(dest,width,height,pixels){
   return {verified:true,width,height};
  } catch(e) {try{fs.unlinkSync(dest)}catch{};throw e}
 }
-function redact(source,dest,top){
+function redact(source,dest,top,right=900){
  const image=png(source),{width,height}=image;
- if(width!==1024||height!==681||!Number.isInteger(top)||top<0||top+27>height)throw Error('unexpected_geometry');
+ if(width!==1024||height!==681||!Number.isInteger(top)||top<0||top+27>height||!Number.isInteger(right)||right<=80||right>width)throw Error('unexpected_geometry');
  const pixels=Buffer.from(image.pixels);
- for(let y=top;y<top+27;y++)for(let x=80;x<900;x++){const i=(y*width+x)*4;pixels[i]=230;pixels[i+1]=230;pixels[i+2]=230;pixels[i+3]=255}
- return {...writePixels(dest,width,height,pixels),top};
+ for(let y=top;y<top+27;y++)for(let x=80;x<right;x++){const i=(y*width+x)*4;pixels[i]=230;pixels[i+1]=230;pixels[i+2]=230;pixels[i+3]=255}
+ return {...writePixels(dest,width,height,pixels),top,right};
 }
-if(require.main===module){try{console.log(JSON.stringify(redact(process.argv[2],process.argv[3],Number(process.argv[4]))))}catch(e){console.error(e.message);process.exitCode=1}}
+if(require.main===module){try{console.log(JSON.stringify(redact(process.argv[2],process.argv[3],Number(process.argv[4]),process.argv[5]===undefined?900:Number(process.argv[5]))))}catch(e){console.error(e.message);process.exitCode=1}}
 module.exports={redact,writePixels};

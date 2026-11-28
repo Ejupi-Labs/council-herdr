@@ -122,10 +122,11 @@ func startActorServer(_ target: pid_t) {
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
-            if ["type_title_fixture", "type_criteria_fixture"].contains(op) {
+            if ["type_title_fixture", "type_criteria_fixture", "type_actor_fixture"].contains(op) {
                 let isTitle = op == "type_title_fixture"
-                let control = isTitle ? "Title field" : "Criteria field"
-                let fixture = isTitle ? "macOS native checkpoint" : "Name the first heading.\nGive a concrete next action."
+                let isActor = op == "type_actor_fixture"
+                let control = isTitle ? "Title field" : isActor ? "Actor field" : "Criteria field"
+                let fixture = isTitle ? "macOS native checkpoint" : isActor ? "Operator" : "Name the first heading.\nGive a concrete next action."
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXFocusedUIElementAttribute)
                 var owner: pid_t = 0
@@ -221,16 +222,27 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "inspect_detail" || op == "inspect_delegate" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                if op == "inspect_delegate" { cachedFields = [] }
                 let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXWindowsAttribute)
                 var queue = (raw as? [AXUIElement]) ?? [], visited = 0
                 var controls:[[String:Any]] = []
+                var delegateFields:[(AXUIElement,[String:Double])] = []
                 let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Read saved handoff","Back to work items","macOS native checkpoint","Actor name","Cancel","verifier","Responsible role"]
                 while !queue.isEmpty && visited < 1200 {
                     let element=queue.removeFirst(); visited += 1
                     let role=axValue(element,kAXRoleAttribute).1 as? String ?? "unknown"
                     let title=axValue(element,kAXTitleAttribute).1 as? String ?? ""
                     let description=axValue(element,kAXDescriptionAttribute).1 as? String ?? ""
-                    if allow.contains(title) || allow.contains(description) {
+                    if op == "inspect_delegate" && ["AXTextField","AXTextArea"].contains(role) {
+                        if let rect=axRect(element) { delegateFields.append((element,rect)) }
+                        let (valueError,value)=axValue(element,kAXValueAttribute)
+                        var settable:DarwinBoolean = false
+                        let settableError=AXUIElementIsAttributeSettable(element,kAXValueAttribute as CFString,&settable)
+                        controls.append(["role":role,"title":allow.contains(title) ? title : "redacted",
+                            "description":allow.contains(description) ? description : "redacted","rect":axRect(element) as Any? ?? NSNull(),
+                            "valueError":valueError.rawValue,"valueLength":(value as? String)?.count as Any? ?? NSNull(),
+                            "valueSettable":settable.boolValue,"settableError":settableError.rawValue])
+                    } else if allow.contains(title) || allow.contains(description) {
                         let (enabledError, enabled)=axValue(element,kAXEnabledAttribute)
                         var actions:CFArray?
                         let actionError=AXUIElementCopyActionNames(element,&actions)
@@ -242,6 +254,7 @@ func startActorServer(_ target: pid_t) {
                     }
                     if let children=axValue(element,kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
                 }
+                if op == "inspect_delegate" && error == .success && queue.isEmpty && delegateFields.count == 1 { cachedFields = delegateFields }
                 emit(["stage":"actor_response","id":id,"ok":front && error == .success && queue.isEmpty,
                       "interface":"native_AX_readonly","inspection":op == "inspect_detail" ? "detail" : "delegate_form","visited":visited,"truncated":!queue.isEmpty,"controls":controls])
                 continue
@@ -291,7 +304,7 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role","Save work item"].contains(control),
+                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role","Save work item","Actor field"].contains(control),
                       control != "Save work item" || !saveGestureSent,
                       AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGPreflightScreenCaptureAccess(), front,
@@ -303,7 +316,7 @@ func startActorServer(_ target: pid_t) {
                 let done = DispatchSemaphore(value:0)
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
                 let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
-                let inputControl = ["Title field","Criteria field","Select role","Save work item"].contains(control)
+                let inputControl = ["Title field","Criteria field","Select role","Save work item","Actor field"].contains(control)
                 let imageDir = inputControl ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
                 let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(inputControl ? "input-before-private.png" : imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
@@ -329,7 +342,7 @@ func startActorServer(_ target: pid_t) {
                 }
                 let helper = Process(); let pipe = Pipe()
                 helper.executableURL = URL(fileURLWithPath:node)
-                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : "visual-input-plan.cjs"
+                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : control == "Actor field" ? "visual-delegate-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
                 if control == "Save work item" { helper.arguments?.append("\(directory)/form-native.png") }
@@ -407,7 +420,7 @@ func startActorServer(_ target: pid_t) {
                 if control == "Save work item" { saveGestureSent = true }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 let focusNotification = inputControl ? signals.semaphore.wait(timeout:.now() + 3) == .success : false
-                focusControl = ["Title field","Criteria field"].contains(control) ? control : nil
+                focusControl = ["Title field","Criteria field","Actor field"].contains(control) ? control : nil
                 fieldPoint = focusControl == nil ? nil : click
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "control":control,
@@ -421,7 +434,7 @@ func startActorServer(_ target: pid_t) {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail","delegate"].contains(captureName) else {
+                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail","delegate","actor"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -448,7 +461,7 @@ func startActorServer(_ target: pid_t) {
                             done.signal(); return
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
-                        if ["title","form","role","detail","delegate","failure"].contains(captureName) {
+                        if ["title","form","role","detail","delegate","actor","failure"].contains(captureName) {
                             guard let root = ProcessInfo.processInfo.environment["COU7_ROOT"],
                                   let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
                                   let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {
@@ -464,15 +477,17 @@ func startActorServer(_ target: pid_t) {
                             }
                             let helper = Process()
                             helper.executableURL = URL(fileURLWithPath:node)
-                            let redactionTop = captureName == "detail" ? 530 : 315 + formYOffset
-                            helper.arguments = ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(redactionTop)]
+                            let delegateView = ["delegate","actor"].contains(captureName)
+                            let redactionTop = captureName == "detail" ? 530 : delegateView ? 244 : 315 + formYOffset
+                            let redactionRight = delegateView ? 345 : 900
+                            helper.arguments = ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(redactionTop), String(redactionRight)]
                             helper.standardOutput = FileHandle.nullDevice; helper.standardError = FileHandle.nullDevice
                             do {
                                 try helper.run(); helper.waitUntilExit()
                                 guard helper.terminationStatus == 0 else { throw NSError(domain:"cou7_redaction", code:1) }
                                 result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
-                                          "redactedBand":true, "redactedPathBand":(["delegate","failure"].contains(captureName) == false),
-                                          "syntheticPathMayRemain":["delegate","failure"].contains(captureName), "redactionTop":redactionTop]
+                                          "redactedBand":true, "redactedPathBand":captureName != "failure",
+                                          "syntheticPathMayRemain":captureName == "failure", "redactionTop":redactionTop,"redactionRight":redactionRight]
                             } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
                             try? FileManager.default.removeItem(at:scratch)
                             done.signal(); return
