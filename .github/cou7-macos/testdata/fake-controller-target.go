@@ -31,10 +31,11 @@ func main() {
     id, op, name := r["id"], r["op"], r["name"]
     response := map[string]any{"stage":"actor_response","id":id,"ok":true}
     if op == "quit" { output(response); return }
-    if op == "capture" && name == "role" {
+    if op == "capture" && (name == "role" || name == "form") {
       source := os.Getenv("COU7_FAKE_ROLE_FRAME")
-      if os.Getenv("COU7_FAKE_SCENARIO") == "role_unselected" { source = os.Getenv("COU7_FAKE_UNSELECTED_FRAME") }
-      frame, err := os.ReadFile(source); if err != nil { response["ok"] = false } else if os.WriteFile(filepath.Join(os.Getenv("COU7_FAKE_EVIDENCE"),"role-native.png"),frame,0600) != nil { response["ok"] = false }
+      if name == "form" || os.Getenv("COU7_FAKE_SCENARIO") == "role_unselected" { source = os.Getenv("COU7_FAKE_UNSELECTED_FRAME") }
+      file := fmt.Sprintf("%s-native.png",name)
+      frame, err := os.ReadFile(source); if err != nil { response["ok"] = false } else if os.WriteFile(filepath.Join(os.Getenv("COU7_FAKE_EVIDENCE"),file),frame,0600) != nil { response["ok"] = false }
     }
     if op == "lookup" || op == "wait" {
       available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed) || (name == "Delegate" && saved))

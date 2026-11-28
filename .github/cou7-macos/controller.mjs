@@ -143,16 +143,15 @@ try {
   if (!roleClick.ok || roleClick.gestureCount !== 1) throw new Error('role_selection_gesture_unconfirmed');
   await request('inspect_form');
   if (!(await request('capture', 'role')).ok) throw new Error('role_capture_failed');
-  let rolePlan, roleTextExact = false;
+  let rolePlan;
   try {
-    const p = await exec(process.execPath, [fileURLToPath(new URL('./visual-save-plan.cjs',import.meta.url)), `${evidence}/role-native.png`, fileURLToPath(new URL('.',import.meta.url)), '0', '0'], {timeout:10000});
+    const p = await exec(process.execPath, [fileURLToPath(new URL('./visual-save-plan.cjs',import.meta.url)), `${evidence}/role-native.png`, fileURLToPath(new URL('.',import.meta.url)), '0', '0', `${evidence}/form-native.png`], {timeout:10000});
     rolePlan = JSON.parse(p.stdout);
-    const v = await exec(vision, [`${evidence}/role-native.png`, String(titleClick.local[1] - 385), 'both'], {timeout:20000});
-    const text = JSON.parse(v.stdout); roleTextExact = text.titleExact === true && text.criteriaExact === true;
   } catch {}
   log({ stage:'pre_save_visual_readback', interface:'ScreenCaptureKit_and_Vision', selectedRole:rolePlan?.selectedRoleBorder === true,
-    saveEnabled:rolePlan?.saveEnabledAppearance === true, titleAndCriteriaExact:roleTextExact });
-  if (!rolePlan?.matched || !roleTextExact) throw new Error('pre_save_visual_readback_absent');
+    saveEnabled:rolePlan?.saveEnabledAppearance === true, titleAndCriteriaStable:rolePlan?.textStability?.stable === true,
+    textStability:rolePlan?.textStability ?? null });
+  if (!rolePlan?.matched || !rolePlan?.textStability?.stable) throw new Error('pre_save_visual_readback_absent');
   const observerURL = process.env.COU7_OBSERVER ? pathToFileURL(process.env.COU7_OBSERVER).href : new URL('./observe-created.mjs',import.meta.url).href;
   const { armCreated } = await import(observerURL);
   const observation = await armCreated(project, process.env.COU7_NODE, process.env.COU7_CLI);

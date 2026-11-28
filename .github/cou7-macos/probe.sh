@@ -68,6 +68,7 @@ cp "$harness/.github/cou7-macos/criteria-focus-replay.json" "$evidence/offline-c
 cp "$harness/.github/cou7-macos/save-plan-replay.json" "$evidence/offline-save-plan-replay.json"
 cp "$harness/.github/cou7-macos/observe-created-replay.json" "$evidence/offline-observe-created-replay.json"
 cp "$harness/.github/cou7-macos/field-cache-replay.json" "$evidence/offline-field-cache-replay.json"
+cp "$harness/.github/cou7-macos/frame-stability-replay.json" "$evidence/offline-frame-stability-replay.json"
 say 'harness_project_path=physical_temporary_root'
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"

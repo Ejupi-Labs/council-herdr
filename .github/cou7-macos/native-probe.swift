@@ -332,7 +332,8 @@ func startActorServer(_ target: pid_t) {
                 let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
-                if inputControl { helper.arguments?.append(control) }
+                if control == "Save work item" { helper.arguments?.append("\(directory)/form-native.png") }
+                else if inputControl { helper.arguments?.append(control) }
                 helper.standardOutput = pipe; helper.standardError = FileHandle.nullDevice
                 do { try helper.run(); helper.waitUntilExit() } catch {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_plan_process_failed"]); continue
@@ -396,6 +397,9 @@ func startActorServer(_ target: pid_t) {
                 if control == "New work item", let local = plan["local"] as? [Double], local.count == 2 {
                     formYOffset = Int(local[1]) - 285
                 }
+                if control == "Title field", let local = plan["local"] as? [Double], local.count == 2 {
+                    formYOffset = Int(local[1]) - 385
+                }
                 if inputControl {
                     var discarded = 0
                     while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
@@ -408,6 +412,7 @@ func startActorServer(_ target: pid_t) {
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "control":control,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),
+                      "textStability":plan["textStability"] as Any? ?? NSNull(),
                       "systemAXHitMatchesTargetTwice":true, "rawWindowListTargetRank":targetRank as Any? ?? NSNull(),
                       "focusNotificationObserved":focusNotification, "targetGeometryUnchanged":true])
                 continue
