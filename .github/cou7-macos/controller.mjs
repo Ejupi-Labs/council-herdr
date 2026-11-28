@@ -1,6 +1,6 @@
 import { spawn, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -105,13 +105,14 @@ try {
   if (!titleClick.ok || titleClick.gestureCount !== 1) throw new Error('title_field_focus_gesture_unconfirmed');
   const focused = await request('focus_info');
   if (!focused.ok) throw new Error('title_focus_ownership_unconfirmed');
+  const vision = process.env.COU7_VISION ?? `${process.env.COU7_ROOT}/vision-title`;
+  if (!existsSync(vision)) throw new Error('vision_probe_unavailable');
   const typed = await request('type_title_fixture');
   if (!typed.ok || typed.fixtureCharacters !== 23) throw new Error('title_fixture_input_unconfirmed');
   const formCapture = await request('capture', 'form');
   if (!formCapture.ok) throw new Error('form_capture_failed');
   let titleExact = false;
   try {
-    const vision = process.env.COU7_VISION ?? `${process.env.COU7_ROOT}/vision-title`;
     const output = await exec(vision, [`${evidence}/form-native.png`, String(titleClick.local[1] - 385)], {timeout:20000});
     titleExact = JSON.parse(output.stdout).titleExact === true;
   } catch {}

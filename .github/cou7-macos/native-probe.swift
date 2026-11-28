@@ -114,6 +114,7 @@ func startActorServer(_ target: pid_t) {
     DispatchQueue.global(qos:.userInitiated).async {
         var formYOffset = 0
         var titleFocusGesture = false, titleTyped = false
+        var titlePoint: CGPoint?
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
@@ -127,8 +128,30 @@ func startActorServer(_ target: pid_t) {
                 let ownerError = focused.map { AXUIElementGetPid($0, &owner) } ?? .failure
                 let modifiers = CGEventSource.flagsState(.combinedSessionState).intersection([.maskCommand,.maskControl,.maskAlternate])
                 guard titleFocusGesture, !titleTyped, front, AXIsProcessTrusted(), CGPreflightPostEventAccess(),
-                      error == .success, ownerError == .success, owner == target, modifiers.isEmpty else {
+                      error == .success, ownerError == .success, owner == target, modifiers.isEmpty, let titlePoint else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_input_guard_failed", "eventCount":0]); continue
+                }
+                let windows = (axValue(AXUIElementCreateApplication(target), kAXWindowsAttribute).1 as? [AXUIElement]) ?? []
+                var queue = windows, matches:[AXUIElement] = [], visited = 0
+                while !queue.isEmpty && visited < 1200 {
+                    let element=queue.removeFirst(); visited += 1
+                    if axValue(element,kAXRoleAttribute).1 as? String == "AXTextField", let r = axRect(element),
+                       let x=r["x"], let y=r["y"], let w=r["width"], let h=r["height"],
+                       CGRect(x:x,y:y,width:w,height:h).contains(titlePoint) { matches.append(element) }
+                    if let children = axValue(element,kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
+                }
+                guard queue.isEmpty, matches.count == 1 else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_field_nonunique", "eventCount":0, "matches":matches.count]); continue
+                }
+                var fieldOwner:pid_t = 0
+                guard AXUIElementGetPid(matches[0], &fieldOwner) == .success, fieldOwner == target else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_field_pid_mismatch", "eventCount":0]); continue
+                }
+                var discarded = 0
+                while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
+                var subscription:AXError = .failure
+                if let observer = signals.observer {
+                    subscription = AXObserverAddNotification(observer,matches[0],kAXValueChangedNotification as CFString,Unmanaged.passUnretained(signals).toOpaque())
                 }
                 var events:[CGEvent] = []
                 for unit in "macOS native checkpoint".utf16 {
@@ -146,8 +169,11 @@ func startActorServer(_ target: pid_t) {
                 }
                 titleTyped = true
                 for event in events { event.post(tap:.cghidEventTap) }
+                let notification = signals.semaphore.wait(timeout:.now() + 3)
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"native_unicode_key_events",
-                      "eventCount":events.count, "fixtureCharacters":events.count / 2, "repeatAllowed":false])
+                      "eventCount":events.count, "fixtureCharacters":events.count / 2, "repeatAllowed":false,
+                      "notificationSubscription":subscription.rawValue, "notificationObserved":notification == .success,
+                      "priorSignalsDiscarded":discarded, "boundedWaitSeconds":3])
                 continue
             }
             if op == "focus_info" {
@@ -313,6 +339,7 @@ func startActorServer(_ target: pid_t) {
                 }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 titleFocusGesture = control == "Title field"
+                titlePoint = titleFocusGesture ? click : nil
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "control":control,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),

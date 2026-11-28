@@ -61,6 +61,7 @@ cp "$harness/.github/cou7-macos/shifted-plan-replay.json" "$evidence/offline-shi
 cp "$harness/.github/cou7-macos/shifted-form-replay.json" "$evidence/offline-shifted-form-replay.json"
 cp "$harness/.github/cou7-macos/shifted-input-replay.json" "$evidence/offline-shifted-input-replay.json"
 cp "$harness/.github/cou7-macos/redact-png-replay.json" "$evidence/offline-redact-png-replay.json"
+cp "$harness/.github/cou7-macos/title-empty-replay.json" "$evidence/offline-title-empty-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
