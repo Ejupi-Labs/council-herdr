@@ -31,7 +31,8 @@ emit(["stage":"preflight", "axTrusted":ax, "postEvent":post,
       "screenLocked":locked as Any? ?? NSNull(),
       "displayStatus":displayStatus.rawValue, "displayCount":displays])
 
-let focusTarget: pid_t? = CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "focus" ? Int32(CommandLine.arguments[2]) : nil
+let mode = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "probe"
+let focusTarget: pid_t? = CommandLine.arguments.count == 3 && ["focus", "navigate"].contains(mode) ? Int32(CommandLine.arguments[2]) : nil
 
 func axValue(_ element: AXUIElement, _ name: String) -> (AXError, CFTypeRef?) {
     var value: CFTypeRef?
@@ -148,6 +149,32 @@ DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
                   "actorPosixSession":getsid(0), "targetPosixSession":getsid(target),
                   "targetExecutingCpuType":targetApp.executableArchitecture,
                   "firstFailure":ok ? NSNull() : "target_native_focus_postcondition_absent"])
+            if ok && mode == "navigate" {
+                var queue = [targetWindows[0]]
+                var matches: [AXUIElement] = []
+                var visited = 0
+                while !queue.isEmpty && visited < 1200 {
+                    let element = queue.removeFirst(); visited += 1
+                    let title = axValue(element, kAXTitleAttribute).1 as? String
+                    let role = axValue(element, kAXRoleAttribute).1 as? String
+                    if title == "Work items" && role == "AXRadioButton" { matches.append(element) }
+                    if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
+                }
+                guard queue.isEmpty, matches.count == 1 else {
+                    emit(["stage":"native_navigation", "pass":false, "firstFailure":"work_items_control_not_unique", "count":matches.count, "truncated":!queue.isEmpty])
+                    window.close(); exit(0)
+                }
+                var selectedPid: pid_t = 0
+                let pidResult = AXUIElementGetPid(matches[0], &selectedPid)
+                guard pidResult == .success, selectedPid == target,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == target else {
+                    emit(["stage":"native_navigation", "pass":false, "firstFailure":"work_items_ownership_or_focus_changed"])
+                    window.close(); exit(0)
+                }
+                let action = AXUIElementPerformAction(matches[0], kAXPressAction as CFString)
+                emit(["stage":"native_navigation", "interface":"AXPress", "control":"Work items", "gestureCount":1,
+                      "actionError":action.rawValue, "accepted":action == .success, "postcondition":"requires_subsequent_readback"])
+            }
             window.close(); exit(0)
         }
     }

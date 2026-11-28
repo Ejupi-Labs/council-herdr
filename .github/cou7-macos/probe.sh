@@ -40,6 +40,7 @@ summary() {
 trap summary EXIT
 cp "$harness/.github/cou7-macos/session-replay.json" "$evidence/offline-session-replay.json"
 cp "$harness/.github/cou7-macos/ui-gate-replay.json" "$evidence/offline-ui-gate-replay.json"
+cp "$harness/.github/cou7-macos/navigation-replay.json" "$evidence/offline-navigation-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -110,6 +111,9 @@ cli_bin="$HERDR_APP_HOME/mods/council/engine/bin/council.js"
 run installed_doctor 40 "$nodebin" "$cli_bin" doctor || fatal installed_doctor_failed
 if run installed_mod_check 45 "$app" check "$HERDR_APP_HOME/mods/council"; then package=pass; else package=mod_check_failed; fi
 if (cd "$root/project" && run installed_work_item_list 30 "$nodebin" "$cli_bin" work-item list); then cli=pass_readonly; else cli=readback_failed; fi
+if (cd "$root/project" && run fixture_role_setup 30 "$nodebin" "$cli_bin" team set verifier --agent junie --role 'macOS fixture' --permission read); then
+  say 'fixture_role=created_by_installed_CLI'
+else say 'fixture_role=unavailable'; fi
 
 if (cd "$root" && run core_start 45 "$hc" server start) && run core_status 20 "$hc" server status; then
   node - "$root/core_status.out" >> "$facts" <<'NODE'
@@ -190,7 +194,22 @@ NODE
           if run desktop_workspace_shot 20 "$app" shot "$evidence/workspace-internal.png"; then say 'workspace_screenshot=app_internal_frame_not_native_input'; fi
           run workspace_AX_inspection 20 "$root/native-probe" inspect "$app_pid" || true
           cat "$root/workspace_AX_inspection.out" >> "$facts" 2>/dev/null || true
-          first=native_work_item_UI_harness_required
+          if run native_work_items_navigation 20 "$root/native-probe" navigate "$app_pid"; then
+            cat "$root/native_work_items_navigation.out" >> "$facts"
+            if node - "$root/native_work_items_navigation.out" <<'NODE'
+const fs=require('fs');try{const a=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(JSON.parse);const i=a.find(x=>x.stage==='native_input'),f=a.find(x=>x.stage==='herdr_native_focus'),n=a.find(x=>x.stage==='native_navigation');process.exit(i?.pass&&f?.pass&&n?.accepted&&n.gestureCount===1?0:1)}catch{process.exit(1)}
+NODE
+            then
+              run work_items_shot 20 "$app" shot "$evidence/work-items-internal.png" || true
+              run work_items_AX_inspection 20 "$root/native-probe" inspect "$app_pid" || true
+              cat "$root/work_items_AX_inspection.out" >> "$facts" 2>/dev/null || true
+              node - "$root/work_items_AX_inspection.out" >> "$facts" <<'NODE'
+const fs=require('fs');try{const a=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(JSON.parse);const x=a.find(x=>x.stage==='owned_herdr_AX');const n=x?.allowlistedLabels?.filter(v=>v.value==='New work item')?.length??0;console.log(JSON.stringify({stage:'work_items_postcondition',newWorkItemLabels:n,observed:n>0,interface:'native_AX_readonly'}))}catch{console.log('work_items_postcondition=unavailable')}
+NODE
+              ui=work_items_navigation_sent_item_actions_not_run
+              first=native_work_item_creation_harness_required
+            else ui=work_items_navigation_unconfirmed; first=work_items_navigation_unconfirmed; fi
+          else ui=work_items_navigation_probe_failed; first=work_items_navigation_probe_failed; fi
         else ui=desktop_mod_open_failed; first=desktop_mod_open_failed; diagnostic desktop_mod_open_error "$root/desktop_mod_open.err"; fi
       else ui=desktop_space_new_failed; first=desktop_space_new_failed; diagnostic desktop_space_new_error "$root/desktop_space_new.err"; fi
     else
