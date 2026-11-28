@@ -112,11 +112,28 @@ func startActorServer(_ target: pid_t) {
     }
     emit(["stage":"actor_observer", "axError":observerError.rawValue, "subscriptions":subscriptions])
     DispatchQueue.global(qos:.userInitiated).async {
+        var formYOffset = 0
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            if op == "focus_info" {
+                let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXFocusedUIElementAttribute)
+                if front, error == .success, let raw, CFGetTypeID(raw) == AXUIElementGetTypeID() {
+                    let focused = raw as! AXUIElement
+                    var owner: pid_t = 0
+                    let pidError = AXUIElementGetPid(focused, &owner)
+                    let role = axValue(focused, kAXRoleAttribute).1 as? String ?? "unavailable"
+                    emit(["stage":"actor_response", "id":id, "ok":pidError == .success && owner == target,
+                          "interface":"native_AX_readonly", "inspection":"focused_control", "role":role,
+                          "rect":axRect(focused) as Any? ?? NSNull(), "axError":error.rawValue, "pidError":pidError.rawValue])
+                } else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"focused_control_unavailable", "axError":error.rawValue, "targetFrontmost":front])
+                }
+                continue
+            }
             if op == "inspect_form" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard AXIsProcessTrusted(), front else {
@@ -159,7 +176,7 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard let control = request["name"] as? String, ["Work items","New work item"].contains(control),
+                guard let control = request["name"] as? String, ["Work items","New work item","Title field"].contains(control),
                       AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
@@ -170,7 +187,8 @@ func startActorServer(_ target: pid_t) {
                 let done = DispatchSemaphore(value:0)
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
                 let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
-                let imageURL = URL(fileURLWithPath:directory).appendingPathComponent(imageName)
+                let imageDir = control == "Title field" ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
+                let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(control == "Title field" ? "input-before-private.png" : imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
                     guard let content, error == nil else { done.signal(); return }
                     let windows = content.windows.filter { $0.owningApplication?.processID == target && $0.frame.width > 100 && $0.frame.height > 100 }
@@ -194,9 +212,10 @@ func startActorServer(_ target: pid_t) {
                 }
                 let helper = Process(); let pipe = Pipe()
                 helper.executableURL = URL(fileURLWithPath:node)
-                let planScript = control == "Work items" ? "visual-plan.cjs" : "visual-form-plan.cjs"
+                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
+                if control == "Title field" { helper.arguments?.append(control) }
                 helper.standardOutput = pipe; helper.standardError = FileHandle.nullDevice
                 do { try helper.run(); helper.waitUntilExit() } catch {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_plan_process_failed"]); continue
@@ -257,6 +276,9 @@ func startActorServer(_ target: pid_t) {
                 }
                 down.setIntegerValueField(.mouseEventClickState, value:1)
                 up.setIntegerValueField(.mouseEventClickState, value:1)
+                if control == "New work item", let local = plan["local"] as? [Double], local.count == 2 {
+                    formYOffset = Int(local[1]) - 285
+                }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "control":control,
@@ -296,20 +318,29 @@ func startActorServer(_ target: pid_t) {
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
                         if captureName == "form" || captureName == "failure" {
-                            let redacted = { () -> Data? in
-                                let bitmap = NSBitmapImageRep(cgImage:image)
-                                guard bitmap.pixelsHigh > 315, bitmap.pixelsWide > 80 else { return nil }
-                                let color = NSColor(srgbRed:0.90, green:0.90, blue:0.90, alpha:1)
-                                for y in 315..<min(342, bitmap.pixelsHigh) {
-                                    for x in 80..<min(900, bitmap.pixelsWide) { bitmap.setColor(color, atX:x, y:y) }
-                                }
-                                return bitmap.representation(using:.png, properties:[:])
-                            }()
+                            guard let root = ProcessInfo.processInfo.environment["COU7_ROOT"],
+                                  let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
+                                  let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {
+                                result = ["ok":false, "reason":"redaction_environment_missing"]; done.signal(); return
+                            }
+                            let scratch = URL(fileURLWithPath:root).appendingPathComponent("capture-\(id).png")
+                            guard let destination = CGImageDestinationCreateWithURL(scratch as CFURL, "public.png" as CFString, 1, nil) else {
+                                result = ["ok":false, "reason":"redaction_scratch_failed"]; done.signal(); return
+                            }
+                            CGImageDestinationAddImage(destination, image, nil)
+                            guard CGImageDestinationFinalize(destination) else {
+                                result = ["ok":false, "reason":"redaction_scratch_write_failed"]; done.signal(); return
+                            }
+                            let helper = Process()
+                            helper.executableURL = URL(fileURLWithPath:node)
+                            helper.arguments = ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(315 + formYOffset)]
+                            helper.standardOutput = FileHandle.nullDevice; helper.standardError = FileHandle.nullDevice
                             do {
-                                guard let redacted else { throw NSError(domain:"cou7_redaction", code:1) }
-                                try redacted.write(to:url, options:.atomic)
-                                result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height, "redactedPathBand":true]
+                                try helper.run(); helper.waitUntilExit()
+                                guard helper.terminationStatus == 0 else { throw NSError(domain:"cou7_redaction", code:1) }
+                                result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height, "redactedPathBand":true, "redactionTop":315 + formYOffset]
                             } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
+                            try? FileManager.default.removeItem(at:scratch)
                             done.signal(); return
                         }
                         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {

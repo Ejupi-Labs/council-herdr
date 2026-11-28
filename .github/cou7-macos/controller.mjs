@@ -100,12 +100,16 @@ try {
   }
   if (!formClick.ok || formClick.gestureCount !== 1) throw new Error('new_work_item_navigation_unconfirmed');
   const form = await request('wait', 'Save work item', 'AXButton');
+  await request('inspect_form');
+  const titleClick = await request('visual_press', 'Title field');
+  if (!titleClick.ok || titleClick.gestureCount !== 1) throw new Error('title_field_focus_gesture_unconfirmed');
+  const focused = await request('focus_info');
   const formCapture = await request('capture', 'form');
   if (!formCapture.ok) throw new Error('form_capture_failed');
-  await request('inspect_form');
-  log({ stage:'form_postcondition', interface:'native_AX_readonly', saveControlObserved:form.ok === true });
-  ui = 'form_navigation_sent';
-  first = 'form_requires_visual_verification';
+  log({ stage:'form_postcondition', interface:'native_AX_readonly', saveControlObserved:form.ok === true,
+    focusObserved:focused.ok === true, focusedRole:focused.role ?? null });
+  ui = 'form_navigation_and_title_focus_sent';
+  first = 'form_input_readback_requires_verification';
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
   ui = 'incomplete_before_work_item_mutation';

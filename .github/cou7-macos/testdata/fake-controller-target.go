@@ -30,7 +30,10 @@ func main() {
       available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed))
       response["ok"] = available; response["enabled"] = available
     }
-    if op == "visual_press" { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
+    if op == "visual_press" {
+      if name == "Title field" && os.Getenv("COU7_FAKE_SCENARIO") != "missing" { response["gestureCount"] = 1 } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
+    }
+    if op == "focus_info" { response["role"] = "AXTextField" }
     if op == "press" {
       pressed = true; response["gestureCount"] = 1
       if p := os.Getenv("COU7_FAKE_LOG"); p != "" { _ = os.WriteFile(p, []byte("one synthetic navigation"), 0600) }
