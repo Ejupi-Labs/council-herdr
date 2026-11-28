@@ -40,14 +40,66 @@ func axValue(_ element: AXUIElement, _ name: String) -> (AXError, CFTypeRef?) {
     return (result, value)
 }
 
+final class ActorSignals {
+    let semaphore = DispatchSemaphore(value:0)
+    var observer: AXObserver?
+}
+struct ActorScan {
+    let error: AXError
+    let windowCount: Int
+    let found: [AXUIElement]
+    let visited: Int
+    let truncated: Bool
+}
+func actorScan(_ target: pid_t, _ name: String, _ expectedRole: String) -> ActorScan {
+    let app = AXUIElementCreateApplication(target)
+    let (error, raw) = axValue(app, kAXWindowsAttribute)
+    let windows = (raw as? [AXUIElement]) ?? []
+    guard error == .success, windows.count == 1 else {
+        return ActorScan(error:error, windowCount:windows.count, found:[], visited:0, truncated:false)
+    }
+    var queue = [windows[0]], found: [AXUIElement] = []
+    var visited = 0
+    while !queue.isEmpty && visited < 1200 {
+        let element = queue.removeFirst(); visited += 1
+        let title = axValue(element, kAXTitleAttribute).1 as? String
+        let role = axValue(element, kAXRoleAttribute).1 as? String
+        if title == name && role == expectedRole { found.append(element) }
+        if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
+    }
+    return ActorScan(error:error, windowCount:windows.count, found:found, visited:visited, truncated:!queue.isEmpty)
+}
+
 func startActorServer(_ target: pid_t) {
+    let signals = ActorSignals()
+    let callback: AXObserverCallback = { _, _, _, refcon in
+        guard let refcon else { return }
+        Unmanaged<ActorSignals>.fromOpaque(refcon).takeUnretainedValue().semaphore.signal()
+    }
+    var observer: AXObserver?
+    let observerError = AXObserverCreate(target, callback, &observer)
+    var subscriptions = 0
+    if observerError == .success, let observer {
+        signals.observer = observer
+        let app = AXUIElementCreateApplication(target)
+        let windows = (axValue(app, kAXWindowsAttribute).1 as? [AXUIElement]) ?? []
+        let targets = [app] + windows
+        let context = Unmanaged.passUnretained(signals).toOpaque()
+        for element in targets {
+            for name in ["AXCreated", "AXLayoutChanged", "AXValueChanged", "AXTitleChanged", "AXFocusedUIElementChanged", "AXSelectedChildrenChanged"] {
+                if AXObserverAddNotification(observer, element, name as CFString, context) == .success { subscriptions += 1 }
+            }
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+    }
+    emit(["stage":"actor_observer", "axError":observerError.rawValue, "subscriptions":subscriptions])
     DispatchQueue.global(qos:.userInitiated).async {
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
-            guard ["lookup", "press"].contains(op), let name = request["name"] as? String,
+            guard ["lookup", "wait", "press"].contains(op), let name = request["name"] as? String,
                   ["Work items", "New work item"].contains(name),
                   let expectedRole = request["role"] as? String,
                   ["AXRadioButton", "AXButton"].contains(expectedRole) else {
@@ -57,39 +109,36 @@ func startActorServer(_ target: pid_t) {
             guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), front else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"target_focus_or_authority_missing"]); continue
             }
-            let app = AXUIElementCreateApplication(target)
-            let (error, raw) = axValue(app, kAXWindowsAttribute)
-            let windows = (raw as? [AXUIElement]) ?? []
-            guard error == .success, windows.count == 1 else {
-                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"window_unavailable_or_nonunique", "axError":error.rawValue, "windowCount":windows.count]); continue
+            var scan = actorScan(target, name, expectedRole)
+            var eventCount = 0
+            if op == "wait" {
+                let deadline = DispatchTime.now() + .seconds(12)
+                while scan.error == .success && scan.windowCount == 1 && !scan.truncated && scan.found.isEmpty {
+                    let outcome = signals.semaphore.wait(timeout:deadline)
+                    if outcome == .success { eventCount += 1 }
+                    scan = actorScan(target, name, expectedRole)
+                    if outcome == .timedOut { break }
+                }
             }
-            var queue = [windows[0]], found: [AXUIElement] = []
-            var visited = 0
-            while !queue.isEmpty && visited < 1200 {
-                let element = queue.removeFirst(); visited += 1
-                let title = axValue(element, kAXTitleAttribute).1 as? String
-                let role = axValue(element, kAXRoleAttribute).1 as? String
-                if title == name && role == expectedRole { found.append(element) }
-                if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
-            }
-            guard queue.isEmpty, found.count == 1 else {
-                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"control_unavailable_or_nonunique", "count":found.count, "visited":visited, "truncated":!queue.isEmpty]); continue
+            guard scan.error == .success, scan.windowCount == 1, !scan.truncated, scan.found.count == 1 else {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"control_unavailable_or_nonunique", "count":scan.found.count, "visited":scan.visited,
+                      "windowCount":scan.windowCount, "axError":scan.error.rawValue, "truncated":scan.truncated, "eventCount":eventCount]); continue
             }
             var owner: pid_t = 0
-            let ownerStatus = AXUIElementGetPid(found[0], &owner)
+            let ownerStatus = AXUIElementGetPid(scan.found[0], &owner)
             guard ownerStatus == .success, owner == target else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"control_pid_mismatch", "axError":ownerStatus.rawValue]); continue
             }
-            let (enabledStatus, rawEnabled) = axValue(found[0], kAXEnabledAttribute)
+            let (enabledStatus, rawEnabled) = axValue(scan.found[0], kAXEnabledAttribute)
             let enabled = (rawEnabled as? Bool) ?? false
-            if op == "lookup" {
+            if op == "lookup" || op == "wait" {
                 emit(["stage":"actor_response", "id":id, "ok":true, "count":1, "enabled":enabled,
-                      "enabledError":enabledStatus.rawValue, "name":name, "role":expectedRole]); continue
+                      "enabledError":enabledStatus.rawValue, "name":name, "role":expectedRole, "eventCount":eventCount]); continue
             }
             guard enabledStatus == .success, enabled else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"control_not_enabled", "enabledError":enabledStatus.rawValue]); continue
             }
-            let action = AXUIElementPerformAction(found[0], kAXPressAction as CFString)
+            let action = AXUIElementPerformAction(scan.found[0], kAXPressAction as CFString)
             emit(["stage":"actor_response", "id":id, "ok":action == .success, "interface":"AXPress",
                   "name":name, "gestureCount":1, "axError":action.rawValue])
         }

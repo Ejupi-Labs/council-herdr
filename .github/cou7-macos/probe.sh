@@ -43,6 +43,7 @@ cp "$harness/.github/cou7-macos/ui-gate-replay.json" "$evidence/offline-ui-gate-
 cp "$harness/.github/cou7-macos/navigation-replay.json" "$evidence/offline-navigation-replay.json"
 cp "$harness/.github/cou7-macos/refocus-replay.json" "$evidence/offline-refocus-replay.json"
 cp "$harness/.github/cou7-macos/controller-replay.json" "$evidence/offline-controller-replay.json"
+cp "$harness/.github/cou7-macos/loading-replay.json" "$evidence/offline-loading-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"

@@ -26,7 +26,7 @@ func main() {
     id, op, name := r["id"], r["op"], r["name"]
     response := map[string]any{"stage":"actor_response","id":id,"ok":true}
     if op == "quit" { output(response); return }
-    if op == "lookup" {
+    if op == "lookup" || op == "wait" {
       available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed))
       response["ok"] = available; response["enabled"] = available
     }

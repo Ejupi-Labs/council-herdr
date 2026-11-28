@@ -70,15 +70,15 @@ try {
   try { overlay = Array.isArray(JSON.parse(status.stdout).overlays) && JSON.parse(status.stdout).overlays.includes('council'); } catch {}
   log({ stage:'workspace_status', interface:'Desktop_command_readonly', councilOverlay:overlay });
   if (!overlay) throw new Error('workspace_overlay_not_observed');
-  await appCommand('workspace_shot', ['shot', `${evidence}/workspace-internal.png`]);
-  const lookup = await request('lookup', 'Work items', 'AXRadioButton');
+  const lookup = await request('wait', 'Work items', 'AXRadioButton');
   if (!lookup.ok || !lookup.enabled) throw new Error('work_items_control_unavailable');
+  await appCommand('workspace_shot', ['shot', `${evidence}/workspace-internal.png`]);
   const click = await request('press', 'Work items', 'AXRadioButton');
   if (!click.ok || click.gestureCount !== 1) throw new Error('work_items_navigation_unconfirmed');
-  await appCommand('work_items_shot', ['shot', `${evidence}/work-items-internal.png`]);
-  const post = await request('lookup', 'New work item', 'AXButton');
+  const post = await request('wait', 'New work item', 'AXButton');
   log({ stage:'work_items_postcondition', interface:'native_AX_readonly', observed:post.ok === true, enabled:post.enabled === true });
   if (!post.ok) throw new Error('work_items_postcondition_absent');
+  await appCommand('work_items_shot', ['shot', `${evidence}/work-items-internal.png`]);
   ui = 'work_items_list_observed';
   first = 'native_work_item_creation_harness_required';
 } catch (error) {
