@@ -42,6 +42,7 @@ cp "$harness/.github/cou7-macos/session-replay.json" "$evidence/offline-session-
 cp "$harness/.github/cou7-macos/ui-gate-replay.json" "$evidence/offline-ui-gate-replay.json"
 cp "$harness/.github/cou7-macos/navigation-replay.json" "$evidence/offline-navigation-replay.json"
 cp "$harness/.github/cou7-macos/refocus-replay.json" "$evidence/offline-refocus-replay.json"
+cp "$harness/.github/cou7-macos/controller-replay.json" "$evidence/offline-controller-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -178,51 +179,12 @@ PY
 fi
 
 if [ "$input" = pass ] && kill -0 "$app_pid" 2>/dev/null && [ -x "$root/native-probe" ]; then
-  if run native_herdr_focus 20 "$root/native-probe" focus "$app_pid"; then
-    cat "$root/native_herdr_focus.out" >> "$facts"
-    if run ui_precondition 10 "$nodebin" "$harness/.github/cou7-macos/ui-gate.cjs" "$root/native_herdr_focus.out" "$root/desktop_window_inspection.out"; then
-      cat "$root/ui_precondition.out" >> "$facts"
-      if run desktop_space_new 35 "$app" do space.new --name 'COU7 macOS fixture' --folder "$root/project" --argv '["/usr/bin/printf","COU7_MAC_PROJECT"]'; then
-        node - "$root/desktop_space_new.out" >> "$facts" <<'NODE'
-const fs=require('fs');try{const x=JSON.parse(fs.readFileSync(process.argv[2]));console.log(JSON.stringify({stage:'project_terminal',address:x.terminal??null,interface:'Desktop_command'}))}catch{console.log('project_terminal=unavailable')}
-NODE
-        if run desktop_mod_open 30 "$app" do mod.open --name council; then
-          ui=workspace_opened_item_actions_not_run
-          run desktop_workspace_status 20 "$app" status || true
-          node - "$root/desktop_workspace_status.out" >> "$facts" <<'NODE'
-const fs=require('fs');try{const x=JSON.parse(fs.readFileSync(process.argv[2]));console.log(JSON.stringify({stage:'workspace_status',interface:'Desktop_command_readonly',councilOverlay:Array.isArray(x.overlays)&&x.overlays.includes('council')}))}catch{console.log('workspace_status_parse=failed')}
-NODE
-          if run desktop_workspace_shot 20 "$app" shot "$evidence/workspace-internal.png"; then say 'workspace_screenshot=app_internal_frame_not_native_input'; fi
-          run workspace_AX_inspection 20 "$root/native-probe" inspect "$app_pid" || true
-          cat "$root/workspace_AX_inspection.out" >> "$facts" 2>/dev/null || true
-          if run native_work_items_navigation 20 "$root/native-probe" navigate "$app_pid"; then
-            cat "$root/native_work_items_navigation.out" >> "$facts"
-            if node - "$root/native_work_items_navigation.out" <<'NODE'
-const fs=require('fs');try{const a=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(JSON.parse);const i=a.find(x=>x.stage==='native_input'),f=a.find(x=>x.stage==='herdr_native_focus'),n=a.find(x=>x.stage==='native_navigation');process.exit(i?.pass&&f?.pass&&n?.accepted&&n.gestureCount===1?0:1)}catch{process.exit(1)}
-NODE
-            then
-              run work_items_shot 20 "$app" shot "$evidence/work-items-internal.png" || true
-              run work_items_AX_inspection 20 "$root/native-probe" inspect "$app_pid" || true
-              cat "$root/work_items_AX_inspection.out" >> "$facts" 2>/dev/null || true
-              node - "$root/work_items_AX_inspection.out" >> "$facts" <<'NODE'
-const fs=require('fs');try{const a=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(JSON.parse);const x=a.find(x=>x.stage==='owned_herdr_AX');const n=x?.allowlistedLabels?.filter(v=>v.value==='New work item')?.length??0;console.log(JSON.stringify({stage:'work_items_postcondition',newWorkItemLabels:n,observed:n>0,interface:'native_AX_readonly'}))}catch{console.log('work_items_postcondition=unavailable')}
-NODE
-              ui=work_items_navigation_sent_item_actions_not_run
-              first=native_work_item_creation_harness_required
-            else
-              ui=work_items_navigation_unconfirmed; first=work_items_navigation_unconfirmed
-              run navigation_failure_shot 20 "$app" shot "$evidence/navigation-failure-internal.png" || true
-              run navigation_failure_AX 20 "$root/native-probe" inspect "$app_pid" || true
-              cat "$root/navigation_failure_AX.out" >> "$facts" 2>/dev/null || true
-            fi
-          else ui=work_items_navigation_probe_failed; first=work_items_navigation_probe_failed; fi
-        else ui=desktop_mod_open_failed; first=desktop_mod_open_failed; diagnostic desktop_mod_open_error "$root/desktop_mod_open.err"; fi
-      else ui=desktop_space_new_failed; first=desktop_space_new_failed; diagnostic desktop_space_new_error "$root/desktop_space_new.err"; fi
-    else
-      cat "$root/ui_precondition.out" >> "$facts" 2>/dev/null || true
-      ui=blocked_before_any_UI_mutation; first=native_herdr_focus_not_proven
-    fi
-  else ui=blocked_before_any_UI_mutation; first=native_herdr_focus_probe_failed; fi
+  if ! run persistent_controller 150 "$nodebin" "$harness/.github/cou7-macos/controller.mjs" "$root/native-probe" "$app" "$app_pid" "$root/project" "$evidence" "$root/desktop_window_inspection.out"; then
+    diagnostic persistent_controller_error "$root/persistent_controller.err"
+  fi
+  cat "$root/persistent_controller.out" >> "$facts" 2>/dev/null || true
+  ui=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.ui||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
+  first=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.firstFailure||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
 elif [ "$input" = pass ]; then
   ui=blocked_before_any_UI_mutation
   first=desktop_process_or_native_probe_unavailable

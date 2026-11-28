@@ -32,12 +32,69 @@ emit(["stage":"preflight", "axTrusted":ax, "postEvent":post,
       "displayStatus":displayStatus.rawValue, "displayCount":displays])
 
 let mode = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "probe"
-let focusTarget: pid_t? = CommandLine.arguments.count == 3 && ["focus", "navigate"].contains(mode) ? Int32(CommandLine.arguments[2]) : nil
+let focusTarget: pid_t? = CommandLine.arguments.count == 3 && ["focus", "navigate", "server"].contains(mode) ? Int32(CommandLine.arguments[2]) : nil
 
 func axValue(_ element: AXUIElement, _ name: String) -> (AXError, CFTypeRef?) {
     var value: CFTypeRef?
     let result = AXUIElementCopyAttributeValue(element, name as CFString, &value)
     return (result, value)
+}
+
+func startActorServer(_ target: pid_t) {
+    DispatchQueue.global(qos:.userInitiated).async {
+        while let line = readLine() {
+            guard let data = line.data(using:.utf8),
+                  let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
+                  let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
+            if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            guard ["lookup", "press"].contains(op), let name = request["name"] as? String,
+                  ["Work items", "New work item"].contains(name),
+                  let expectedRole = request["role"] as? String,
+                  ["AXRadioButton", "AXButton"].contains(expectedRole) else {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"unsupported_request"]); continue
+            }
+            let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+            guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), front else {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"target_focus_or_authority_missing"]); continue
+            }
+            let app = AXUIElementCreateApplication(target)
+            let (error, raw) = axValue(app, kAXWindowsAttribute)
+            let windows = (raw as? [AXUIElement]) ?? []
+            guard error == .success, windows.count == 1 else {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"window_unavailable_or_nonunique", "axError":error.rawValue, "windowCount":windows.count]); continue
+            }
+            var queue = [windows[0]], found: [AXUIElement] = []
+            var visited = 0
+            while !queue.isEmpty && visited < 1200 {
+                let element = queue.removeFirst(); visited += 1
+                let title = axValue(element, kAXTitleAttribute).1 as? String
+                let role = axValue(element, kAXRoleAttribute).1 as? String
+                if title == name && role == expectedRole { found.append(element) }
+                if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
+            }
+            guard queue.isEmpty, found.count == 1 else {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"control_unavailable_or_nonunique", "count":found.count, "visited":visited, "truncated":!queue.isEmpty]); continue
+            }
+            var owner: pid_t = 0
+            let ownerStatus = AXUIElementGetPid(found[0], &owner)
+            guard ownerStatus == .success, owner == target else {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"control_pid_mismatch", "axError":ownerStatus.rawValue]); continue
+            }
+            let (enabledStatus, rawEnabled) = axValue(found[0], kAXEnabledAttribute)
+            let enabled = (rawEnabled as? Bool) ?? false
+            if op == "lookup" {
+                emit(["stage":"actor_response", "id":id, "ok":true, "count":1, "enabled":enabled,
+                      "enabledError":enabledStatus.rawValue, "name":name, "role":expectedRole]); continue
+            }
+            guard enabledStatus == .success, enabled else {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"control_not_enabled", "enabledError":enabledStatus.rawValue]); continue
+            }
+            let action = AXUIElementPerformAction(found[0], kAXPressAction as CFString)
+            emit(["stage":"actor_response", "id":id, "ok":action == .success, "interface":"AXPress",
+                  "name":name, "gestureCount":1, "axError":action.rawValue])
+        }
+        exit(0)
+    }
 }
 
 if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "inspect",
@@ -149,6 +206,10 @@ DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
                   "actorPosixSession":getsid(0), "targetPosixSession":getsid(target),
                   "targetExecutingCpuType":targetApp.executableArchitecture,
                   "firstFailure":ok ? NSNull() : "target_native_focus_postcondition_absent"])
+            if ok && mode == "server" {
+                startActorServer(target)
+                return
+            }
             if ok && mode == "navigate" {
                 let (freshError, freshRaw) = axValue(appElement, kAXWindowsAttribute)
                 let freshWindows = (freshRaw as? [AXUIElement]) ?? []

@@ -1,0 +1,39 @@
+package main
+
+import (
+  "bufio"
+  "encoding/json"
+  "fmt"
+  "os"
+  "path/filepath"
+  "strings"
+)
+
+func output(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
+func main() {
+  if strings.Contains(strings.ToLower(filepath.Base(os.Args[0])), "fakeapp") {
+    if len(os.Args) > 1 && os.Args[1] == "status" { fmt.Println(`{"overlays":["council"]}`); return }
+    if len(os.Args) > 2 && os.Args[2] == "space.new" { fmt.Println(`{"terminal":"t2"}`); return }
+    fmt.Println(`{}`); return
+  }
+  output(map[string]any{"stage":"preflight","axTrusted":true,"postEvent":true,"onConsole":true,"loginDone":true,"displayCount":1})
+  output(map[string]any{"stage":"native_input","pass":true,"eventPosted":true,"ownProcessFrontmost":true})
+  output(map[string]any{"stage":"herdr_native_focus","pass":true,"targetWindowPidMatches":true,"targetFrontmost":true,"targetActive":true,"targetExecutingCpuType":16777228,"actorPosixSession":1,"targetPosixSession":1})
+  scanner := bufio.NewScanner(os.Stdin); pressed := false
+  for scanner.Scan() {
+    var r map[string]any
+    if json.Unmarshal(scanner.Bytes(), &r) != nil { continue }
+    id, op, name := r["id"], r["op"], r["name"]
+    response := map[string]any{"stage":"actor_response","id":id,"ok":true}
+    if op == "quit" { output(response); return }
+    if op == "lookup" {
+      available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed))
+      response["ok"] = available; response["enabled"] = available
+    }
+    if op == "press" {
+      pressed = true; response["gestureCount"] = 1
+      if p := os.Getenv("COU7_FAKE_LOG"); p != "" { _ = os.WriteFile(p, []byte("one synthetic navigation"), 0600) }
+    }
+    output(response)
+  }
+}

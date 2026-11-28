@@ -1,0 +1,94 @@
+import { spawn, execFile } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { promisify } from 'node:util';
+
+const require = createRequire(import.meta.url);
+const { evaluate } = require('./ui-gate.cjs');
+const exec = promisify(execFile);
+const [native, app, targetPid, project, evidence, initialInspection] = process.argv.slice(2);
+const actor = spawn(native, ['server', targetPid], { stdio: ['pipe', 'pipe', 'ignore'] });
+const lines = createInterface({ input: actor.stdout });
+const seen = [], waiters = new Set();
+let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false;
+const log = value => process.stdout.write(JSON.stringify(value) + '\n');
+function publish(value) {
+  seen.push(value); log(value);
+  for (const wake of waiters) wake();
+}
+lines.on('line', line => { try { publish(JSON.parse(line)); } catch { publish({ stage:'actor_invalid_output' }); } });
+actor.once('exit', (code, signal) => { actorExited = true; publish({ stage:'actor_exit', code, signal }); });
+function waitFor(predicate, ms = 18000) {
+  return new Promise((resolve, reject) => {
+    let timer;
+    const check = () => {
+      const index = seen.findIndex(predicate);
+      if (index >= 0) { const [value] = seen.splice(index, 1); cleanup(); resolve(value); }
+      else if (actorExited) { cleanup(); reject(new Error('actor_exited')); }
+    };
+    const cleanup = () => { waiters.delete(check); clearTimeout(timer); };
+    waiters.add(check);
+    timer = setTimeout(() => { cleanup(); reject(new Error('actor_deadline')); }, ms);
+    check();
+  });
+}
+async function request(op, name, role) {
+  const id = ++sequence;
+  actor.stdin.write(JSON.stringify({ id, op, name, role }) + '\n');
+  return waitFor(x => x.stage === 'actor_response' && x.id === id);
+}
+async function appCommand(label, args) {
+  try {
+    const result = await exec(app, args, { timeout: 25000, maxBuffer: 1024 * 1024 });
+    log({ stage:'desktop_command', label, exit:0 });
+    return { ok:true, stdout:result.stdout };
+  } catch (error) {
+    log({ stage:'desktop_command', label, exit:typeof error.code === 'number' ? error.code : null, timedOut:error.killed === true });
+    return { ok:false };
+  }
+}
+function parseRows(path) {
+  try { return readFileSync(path, 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } }); }
+  catch { return []; }
+}
+try {
+  const pre = await waitFor(x => x.stage === 'preflight');
+  const input = await waitFor(x => x.stage === 'native_input');
+  const focus = await waitFor(x => x.stage === 'herdr_native_focus');
+  const gate = evaluate([pre, input, focus], parseRows(initialInspection));
+  log({ ...gate, stage:'persistent_actor_precondition' });
+  if (!gate.pass) throw new Error('persistent_actor_precondition_failed');
+  const space = await appCommand('space_new', ['do','space.new','--name','COU7 macOS fixture','--folder',project,'--argv','["/usr/bin/printf","COU7_MAC_PROJECT"]']);
+  if (!space.ok) throw new Error('desktop_space_new_failed');
+  try { const v = JSON.parse(space.stdout); log({ stage:'project_terminal', interface:'Desktop_command', address:v.terminal ?? null }); }
+  catch { log({ stage:'project_terminal', interface:'Desktop_command', address:null }); }
+  if (!(await appCommand('mod_open', ['do','mod.open','--name','council'])).ok) throw new Error('desktop_mod_open_failed');
+  overlayOpened = true;
+  const status = await appCommand('workspace_status', ['status']);
+  let overlay = false;
+  try { overlay = Array.isArray(JSON.parse(status.stdout).overlays) && JSON.parse(status.stdout).overlays.includes('council'); } catch {}
+  log({ stage:'workspace_status', interface:'Desktop_command_readonly', councilOverlay:overlay });
+  if (!overlay) throw new Error('workspace_overlay_not_observed');
+  await appCommand('workspace_shot', ['shot', `${evidence}/workspace-internal.png`]);
+  const lookup = await request('lookup', 'Work items', 'AXRadioButton');
+  if (!lookup.ok || !lookup.enabled) throw new Error('work_items_control_unavailable');
+  const click = await request('press', 'Work items', 'AXRadioButton');
+  if (!click.ok || click.gestureCount !== 1) throw new Error('work_items_navigation_unconfirmed');
+  await appCommand('work_items_shot', ['shot', `${evidence}/work-items-internal.png`]);
+  const post = await request('lookup', 'New work item', 'AXButton');
+  log({ stage:'work_items_postcondition', interface:'native_AX_readonly', observed:post.ok === true, enabled:post.enabled === true });
+  if (!post.ok) throw new Error('work_items_postcondition_absent');
+  ui = 'work_items_list_observed';
+  first = 'native_work_item_creation_harness_required';
+} catch (error) {
+  first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
+  ui = 'incomplete_before_work_item_mutation';
+  if (overlayOpened) await appCommand('failure_shot', ['shot', `${evidence}/failure-internal.png`]);
+} finally {
+  log({ stage:'controller_summary', ui, firstFailure:first, workItemMutations:0 });
+  if (!actorExited) {
+    try { await request('quit'); } catch { actor.kill('SIGTERM'); }
+  }
+  lines.close(); actor.stdin.end();
+}
