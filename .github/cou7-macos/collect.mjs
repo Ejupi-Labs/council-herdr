@@ -40,6 +40,7 @@ try {
   let pidAlive = true;
   try { process.kill(fixture.pid, 0); } catch (error) { if (error.code === 'ESRCH') pidAlive = false; else throw error; }
   const item = (await command(node, [cli,'work-item','show','--id',itemId])).item;
+  const created = JSON.parse(readFileSync(join(root, 'ui-created.json'), 'utf8'));
   const session = item.job?.sessionId;
   if (!session) throw new Error('item_session_missing');
   const status = await command(node, [cli,'status','--session',session]);
@@ -48,7 +49,7 @@ try {
   const launches = readFileSync(join(root, 'fixture-launches.txt'),'utf8').trim().split('\n').filter(Boolean);
   const output = String(item.result?.output ?? '');
   const record = { interface:'Core_and_installed_CLI', id:item.id, title:item.title, criteria:item.criteria,
-    roleId:item.roleId, revision:item.lifecycle?.revision, state:item.state, nextAction:item.nextAction, job:item.job,
+    roleId:item.roleId, revision:item.lifecycle?.revision, createdRevision:created.revision, state:item.state, nextAction:item.nextAction, job:item.job,
     participantBefore:{address:participant.address, turn:participant.turn, state:participant.state, status:participant.status?.state},
     participantWait:{ended:p.ended, reason:p.reason, turn:p.turn, status:p.status},
     workerBefore:{address:worker.address, state:worker.state, turn:worker.turn},
@@ -62,12 +63,13 @@ try {
     expectedNext:output.includes('Next action: compare the heading with the saved criteria.'),
     events:events.map(x => x.event), assignmentCount:events.filter(x => x.event === 'assignment').length, launchCount:launches.length };
   emit('delivery_observation', record);
-  const ok = item.id === itemId && item.title === 'macOS native checkpoint' && item.roleId === 'verifier' &&
+  const ok = item.id === itemId && created.id === itemId && Number.isSafeInteger(created.revision) && created.revision >= 1 &&
+    item.lifecycle?.revision >= created.revision && item.title === 'macOS native checkpoint' && item.roleId === 'verifier' &&
     JSON.stringify(item.criteria) === JSON.stringify(['Name the first heading.', 'Give a concrete next action.']) &&
     item.lifecycle?.revision >= 1 && item.state === 'result_ready' && item.job?.linked === true &&
     item.job.deliveryState === 'acknowledged' && item.job.outcome === 'completed' &&
-    status.sessionId === session && result.sessionId === session && result.ready === true &&
-    status.participant?.address === fixture.address && status.participant?.power === 'off' && status.worker?.address === worker.address &&
+    status.sessionId === session && result.sessionId === session && result.ready === true && status.deliveryState === 'acknowledged' &&
+    item.job.address === fixture.address && status.participant?.address === fixture.address && status.participant?.power === 'off' && status.worker?.address === worker.address && worker.state === 'live' &&
     p.ended === true && p.reason === 'status' && p.status === 'done' && p.turn > participant.turn && participant.status?.state === 'working' && result.turn === p.turn &&
     w.ended === true && w.reason === 'exit' && w.exit_code === 0 && processInfo.pathMatchesOwnedBinary === true && processInfo.translated === false && processInfo.sameUid === true &&
     !pidAlive && record.expectedHeading && record.expectedNext && record.resultSource === 'terminal_screen' &&

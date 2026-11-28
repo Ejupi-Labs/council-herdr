@@ -102,6 +102,7 @@ try {
   const form = await request('wait', 'Save work item', 'AXButton');
   const formCapture = await request('capture', 'form');
   if (!formCapture.ok) throw new Error('form_capture_failed');
+  await request('inspect_form');
   log({ stage:'form_postcondition', interface:'native_AX_readonly', saveControlObserved:form.ok === true });
   ui = 'form_navigation_sent';
   first = 'form_requires_visual_verification';
@@ -110,7 +111,7 @@ try {
   ui = 'incomplete_before_work_item_mutation';
   if (overlayOpened) {
     try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
-    await appCommand('failure_shot', ['shot', `${evidence}/failure-internal.png`]);
+    await appCommand('failure_shot', ['shot', `${process.env.COU7_ROOT}/failure-internal.png`]);
   }
 } finally {
   log({ stage:'controller_summary', ui, firstFailure:first, workItemMutations:0 });

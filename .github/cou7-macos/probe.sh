@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-root="$RUNNER_TEMP/cou7-macos"
+root=$(mktemp -d /tmp/cou7-mac.XXXXXXXX) || exit 1
 evidence="$RUNNER_TEMP/cou7-macos-evidence"
 harness="$GITHUB_WORKSPACE/harness"
 council="$GITHUB_WORKSPACE/council"
@@ -53,6 +53,8 @@ cp "$harness/.github/cou7-macos/collector-replay.json" "$evidence/offline-collec
 cp "$harness/.github/cou7-macos/ax-hit-replay.json" "$evidence/offline-ax-hit-replay.json"
 cp "$harness/.github/cou7-macos/system-hit-replay.json" "$evidence/offline-system-hit-replay.json"
 cp "$harness/.github/cou7-macos/form-plan-replay.json" "$evidence/offline-form-plan-replay.json"
+cp "$harness/.github/cou7-macos/input-plan-replay.json" "$evidence/offline-input-plan-replay.json"
+cp "$harness/.github/cou7-macos/redaction-replay.json" "$evidence/offline-redaction-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -102,6 +104,10 @@ if run compile_native_probe 100 swiftc -o "$root/native-probe" "$harness/.github
   if run native_probe 15 "$root/native-probe"; then
     cat "$root/native_probe.out" >> "$facts"
     input=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);const x=a.find(x=>x.stage==="native_input");console.log(x?.pass?"pass":x?.firstFailure||"incomplete")}catch{console.log("probe_output_invalid")}' "$root/native_probe.out")
+    if [ "$input" = pass ]; then
+      run native_textprobe 15 "$root/native-probe" textprobe || true
+      cat "$root/native_textprobe.out" >> "$facts" 2>/dev/null || true
+    fi
   else input="native_probe_exit_$code"; cat "$root/native_probe.out" >> "$facts" 2>/dev/null || true; fi
 else
   input="native_probe_compile_failed"

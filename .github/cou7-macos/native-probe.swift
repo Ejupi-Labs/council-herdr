@@ -41,6 +41,22 @@ func axValue(_ element: AXUIElement, _ name: String) -> (AXError, CFTypeRef?) {
     let result = AXUIElementCopyAttributeValue(element, name as CFString, &value)
     return (result, value)
 }
+func axRect(_ element: AXUIElement) -> [String: Double]? {
+    guard let position = axValue(element, kAXPositionAttribute).1,
+          let size = axValue(element, kAXSizeAttribute).1,
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero, dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return nil }
+    return ["x":Double(point.x), "y":Double(point.y), "width":Double(dimensions.width), "height":Double(dimensions.height)]
+}
+func postCommandKey(_ key: CGKeyCode) -> Bool {
+    guard let down = CGEvent(keyboardEventSource:nil, virtualKey:key, keyDown:true),
+          let up = CGEvent(keyboardEventSource:nil, virtualKey:key, keyDown:false) else { return false }
+    down.flags = .maskCommand; up.flags = .maskCommand
+    down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
+    return true
+}
 
 final class ActorSignals {
     let semaphore = DispatchSemaphore(value:0)
@@ -101,6 +117,44 @@ func startActorServer(_ target: pid_t) {
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            if op == "inspect_form" {
+                let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                guard AXIsProcessTrusted(), front else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"form_focus_or_authority_missing"]); continue
+                }
+                let app = AXUIElementCreateApplication(target)
+                let (error, raw) = axValue(app, kAXWindowsAttribute)
+                var queue = (raw as? [AXUIElement]) ?? []
+                var visited = 0, fields = 0
+                var controls: [[String: Any]] = []
+                let allow: Set<String> = ["Save work item", "Refresh roles", "macOS fixture · verifier", "Title", "Acceptance criteria, one criterion per line"]
+                while !queue.isEmpty && visited < 1200 {
+                    let element = queue.removeFirst(); visited += 1
+                    let role = (axValue(element, kAXRoleAttribute).1 as? String) ?? "unknown"
+                    let title = (axValue(element, kAXTitleAttribute).1 as? String) ?? ""
+                    let description = (axValue(element, kAXDescriptionAttribute).1 as? String) ?? ""
+                    if role == "AXTextField" || role == "AXTextArea" {
+                        fields += 1
+                        let (valueError, value) = axValue(element, kAXValueAttribute)
+                        var settable: DarwinBoolean = false
+                        let settableError = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
+                        controls.append(["role":role, "title":allow.contains(title) ? title : "redacted",
+                            "description":allow.contains(description) ? description : "redacted",
+                            "valueError":valueError.rawValue, "valueLength":(value as? String)?.count as Any? ?? NSNull(),
+                            "valueSettable":settable.boolValue, "settableError":settableError.rawValue, "rect":axRect(element) as Any? ?? NSNull()])
+                    } else if allow.contains(title) || allow.contains(description) {
+                        let (_, enabled) = axValue(element, kAXEnabledAttribute)
+                        controls.append(["role":role, "title":allow.contains(title) ? title : "redacted",
+                            "description":allow.contains(description) ? description : "redacted", "enabled":enabled as Any? ?? NSNull(),
+                            "rect":axRect(element) as Any? ?? NSNull()])
+                    }
+                    if let children = axValue(element, kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
+                }
+                emit(["stage":"actor_response", "id":id, "ok":error == .success && queue.isEmpty,
+                      "interface":"native_AX_readonly", "inspection":"form", "fields":fields,
+                      "visited":visited, "truncated":!queue.isEmpty, "controls":controls])
+                continue
+            }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard let control = request["name"] as? String, ["Work items","New work item"].contains(control),
@@ -239,6 +293,23 @@ func startActorServer(_ target: pid_t) {
                             done.signal(); return
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
+                        if captureName == "form" || captureName == "failure" {
+                            let redacted = { () -> Data? in
+                                let bitmap = NSBitmapImageRep(cgImage:image)
+                                guard bitmap.pixelsHigh > 315, bitmap.pixelsWide > 80 else { return nil }
+                                let color = NSColor(srgbRed:0.90, green:0.90, blue:0.90, alpha:1)
+                                for y in 315..<min(342, bitmap.pixelsHigh) {
+                                    for x in 80..<min(900, bitmap.pixelsWide) { bitmap.setColor(color, atX:x, y:y) }
+                                }
+                                return bitmap.representation(using:.png, properties:[:])
+                            }()
+                            do {
+                                guard let redacted else { throw NSError(domain:"cou7_redaction", code:1) }
+                                try redacted.write(to:url, options:.atomic)
+                                result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height, "redactedPathBand":true]
+                            } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
+                            done.signal(); return
+                        }
                         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
                             result = ["ok":false, "reason":"capture_destination_failed"]; done.signal(); return
                         }
@@ -379,6 +450,57 @@ DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
         let observed = field.stringValue == "a"
         emit(["stage":"native_input", "pass":observed, "firstFailure":observed ? NSNull() : "key_postcondition_absent",
               "eventPosted":true, "ownedWindowVisible":visible, "ownedWindowKey":key, "ownProcessFrontmost":front])
+        if observed && mode == "textprobe" {
+            let board = NSPasteboard.general
+            guard #available(macOS 15.4, *) else {
+                emit(["stage":"native_pasteboard_preflight", "programmaticReadAllowed":false, "behavior":"unavailable"])
+                window.close(); exit(0)
+            }
+            let behavior = board.accessBehavior
+            let behaviorName: String
+            switch behavior {
+            case .alwaysAllow: behaviorName = "alwaysAllow"
+            case .alwaysDeny: behaviorName = "alwaysDeny"
+            case .ask: behaviorName = "ask"
+            case .default: behaviorName = "default"
+            @unknown default: behaviorName = "unknown"
+            }
+            let readAllowed = behavior == .alwaysAllow
+            emit(["stage":"native_pasteboard_preflight", "programmaticReadAllowed":readAllowed, "behavior":behaviorName])
+            guard readAllowed else {
+                emit(["stage":"native_clipboard_probe", "pass":false, "firstFailure":"pasteboard_programmatic_read_not_preapproved", "clipboardReadAttempted":false])
+                window.close(); exit(0)
+            }
+            let fixture = "COU7 synthetic clipboard"
+            board.clearContents()
+            guard board.setString(fixture, forType:.string),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, window.isKeyWindow,
+                  postCommandKey(0), postCommandKey(9) else {
+                emit(["stage":"native_clipboard_probe", "pass":false, "firstFailure":"paste_event_not_sent"])
+                window.close(); exit(0)
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
+                let pasted = field.stringValue == fixture
+                board.clearContents()
+                let sentinel = "COU7 sentinel"
+                let seeded = board.setString(sentinel, forType:.string)
+                let before = board.changeCount
+                guard pasted, seeded, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                      window.isKeyWindow, postCommandKey(0), postCommandKey(8) else {
+                    emit(["stage":"native_clipboard_probe", "pass":false, "pasteExact":pasted, "firstFailure":"copy_event_not_sent"])
+                    window.close(); exit(0)
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.75) {
+                    let changed = board.changeCount > before
+                    let exact = board.string(forType:.string) == fixture
+                    emit(["stage":"native_clipboard_probe", "pass":pasted && changed && exact,
+                          "pasteExact":pasted, "sentinelReplaced":changed, "copyExact":exact,
+                          "firstFailure":pasted && changed && exact ? NSNull() : "clipboard_postcondition_absent"])
+                    window.close(); exit(0)
+                }
+            }
+            return
+        }
         guard observed, let target = focusTarget else { window.close(); exit(0) }
         guard let targetApp = NSRunningApplication(processIdentifier:target) else {
             emit(["stage":"herdr_native_focus", "pass":false, "firstFailure":"target_process_missing"])
