@@ -165,11 +165,42 @@ func startActorServer(_ target: pid_t) {
         var fieldPoint: CGPoint?
         var saveGestureSent = false, confirmGestureSent = false
         var cachedFields:[(AXUIElement,[String:Double])] = []
+        var preparedSession:(expected:String,before:Int)?, sessionVisualSent = false
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            if op == "prepare_session_copy" {
+                guard #available(macOS 15.4, *), let expected=request["name"] as? String,
+                      expected.range(of:"^wi-job-[0-9a-f-]{36}$",options:.regularExpression) != nil,
+                      preparedSession == nil, !sessionVisualSent,
+                      DispatchQueue.main.sync(execute:{NSWorkspace.shared.frontmostApplication?.processIdentifier == target}),
+                      AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess() else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_precondition_invalid"]); continue
+                }
+                let board=NSPasteboard.general
+                guard board.accessBehavior == .alwaysAllow else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_read_not_preapproved","clipboardReadAttempted":false]); continue
+                }
+                board.clearContents()
+                guard board.setString("COU7-sentinel-\(UUID().uuidString)",forType:.string) else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_sentinel_failed"]); continue
+                }
+                preparedSession=(expected,board.changeCount)
+                emit(["stage":"actor_response","id":id,"ok":true,"readAllowed":true,"sentinelSeeded":true]); continue
+            }
+            if op == "verify_session_copy" {
+                guard #available(macOS 15.4, *), let prepared=preparedSession, sessionVisualSent else {
+                    emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_copy_not_observed"]); continue
+                }
+                preparedSession=nil
+                _ = signals.semaphore.wait(timeout:.now() + 2)
+                let board=NSPasteboard.general, allowed=board.accessBehavior == .alwaysAllow, changed=board.changeCount > prepared.before
+                let exact=allowed && changed && board.string(forType:.string) == prepared.expected
+                emit(["stage":"actor_response","id":id,"ok":exact,"interface":"guarded_native_input_and_preapproved_pasteboard",
+                      "readAllowed":allowed,"sentinelSeeded":true,"changeObserved":changed,"matchesInstalledCLI":exact]); continue
+            }
             if op == "copy_session" || op == "copy_handoff" {
                 guard #available(macOS 15.4, *), let expected = request["name"] as? String,
                       expected.utf8.count <= 1024*1024,
@@ -194,7 +225,8 @@ func startActorServer(_ target: pid_t) {
                 let seeded = board.setString("COU7-sentinel-\(UUID().uuidString)", forType:.string)
                 let before = board.changeCount
                 guard seeded else { emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_sentinel_failed","gestureCount":0]); continue }
-                while signals.semaphore.wait(timeout:.now()) == .success {}
+                var discarded = 0
+                while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
                 let action = AXUIElementPerformAction(scan.found[0], kAXPressAction as CFString)
                 guard action == .success else {
                     emit(["stage":"actor_response","id":id,"ok":false,"reason":"clipboard_copy_action_failed","gestureCount":1,"axError":action.rawValue]); continue
@@ -401,9 +433,10 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard let control = request["name"] as? String, ["Work items","New work item","Open work item macOS native checkpoint","Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control),
+                guard let control = request["name"] as? String, ["Work items","New work item","Open work item macOS native checkpoint","Copy session ID","Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control),
                       control != "Save work item" || !saveGestureSent,
                       control != "Confirm delegation" || (!confirmGestureSent && typedFields.contains("Actor field")),
+                      control != "Copy session ID" || (preparedSession != nil && !sessionVisualSent),
                       AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
@@ -415,7 +448,7 @@ func startActorServer(_ target: pid_t) {
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
                 let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
                 let inputControl = ["Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control)
-                let privateCapture = inputControl || control == "Open work item macOS native checkpoint"
+                let privateCapture = inputControl || control == "Open work item macOS native checkpoint" || control == "Copy session ID"
                 let imageDir = privateCapture ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
                 let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(privateCapture ? "input-before-private.png" : imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
@@ -441,7 +474,7 @@ func startActorServer(_ target: pid_t) {
                 }
                 let helper = Process(); let pipe = Pipe()
                 helper.executableURL = URL(fileURLWithPath:node)
-                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Open work item macOS native checkpoint" ? "visual-reopened-item-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : control == "Confirm delegation" ? "visual-confirm-plan.cjs" : control == "Actor field" ? "visual-delegate-plan.cjs" : "visual-input-plan.cjs"
+                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Open work item macOS native checkpoint" ? "visual-reopened-item-plan.cjs" : control == "Copy session ID" ? "visual-linked-session-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : control == "Confirm delegation" ? "visual-confirm-plan.cjs" : control == "Actor field" ? "visual-delegate-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
                 if control == "Save work item" { helper.arguments?.append("\(directory)/form-native.png") }
@@ -513,12 +546,13 @@ func startActorServer(_ target: pid_t) {
                 if control == "Title field", let local = plan["local"] as? [Double], local.count == 2 {
                     formYOffset = Int(local[1]) - 385
                 }
-                if inputControl {
+                if inputControl || control == "Copy session ID" {
                     var discarded = 0
                     while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
                 }
                 if control == "Save work item" { saveGestureSent = true }
                 if control == "Confirm delegation" { confirmGestureSent = true }
+                if control == "Copy session ID" { sessionVisualSent = true }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 let focusNotification = inputControl ? signals.semaphore.wait(timeout:.now() + 3) == .success : false
                 focusControl = ["Title field","Criteria field","Actor field"].contains(control) ? control : nil

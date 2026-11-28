@@ -84,6 +84,7 @@ cp "$harness/.github/cou7-macos/confirm-plan-replay.json" "$evidence/offline-con
 cp "$harness/.github/cou7-macos/native-delivery-replay.json" "$evidence/offline-native-delivery-replay.json"
 cp "$harness/.github/cou7-macos/reopened-workspace-replay.json" "$evidence/offline-reopened-workspace-replay.json"
 cp "$harness/.github/cou7-macos/reopened-item-replay.json" "$evidence/offline-reopened-item-replay.json"
+cp "$harness/.github/cou7-macos/linked-session-replay.json" "$evidence/offline-linked-session-replay.json"
 say 'harness_project_path=physical_temporary_root'
 say 'harness_test_overrides=unset'
 say "harness_sha=$GITHUB_SHA"

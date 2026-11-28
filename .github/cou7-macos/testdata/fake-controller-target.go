@@ -52,13 +52,13 @@ func main() {
         (name == "Delegate" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "detail_missing") || (name == "Confirm delegation" && delegating) ||
         (name == "Open work item macOS native checkpoint" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "queue_missing" && os.Getenv("COU7_FAKE_SCENARIO") != "queue_visual") ||
         (name == "Read saved handoff" && itemOpened && os.Getenv("COU7_FAKE_SCENARIO") != "handoff_missing") || (name == "Back to work item" && handoffOpened) ||
-        (name == "Open delegation" && itemOpened && !handoffOpened) || (name == "Copy session ID" && delegationOpened))
+        (name == "Open delegation" && itemOpened && !handoffOpened) || (name == "Copy session ID" && delegationOpened && !strings.HasPrefix(os.Getenv("COU7_FAKE_SCENARIO"),"session_visual") && os.Getenv("COU7_FAKE_SCENARIO") != "session_denied"))
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
       if name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_reply_lost" { os.Exit(0) }
       if name == "Confirm delegation" && os.Getenv("COU7_FAKE_SCENARIO") == "confirm_reply_lost" { _ = os.WriteFile(os.Getenv("COU7_FAKE_CONFIRM_MARKER"),[]byte("one"),0600); os.Exit(0) }
-      allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item" || name == "Actor field" || name == "Confirm delegation" || (name == "Open work item macOS native checkpoint" && os.Getenv("COU7_FAKE_SCENARIO") == "queue_visual")
+      allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item" || name == "Actor field" || name == "Confirm delegation" || (name == "Open work item macOS native checkpoint" && os.Getenv("COU7_FAKE_SCENARIO") == "queue_visual") || (name == "Copy session ID" && strings.HasPrefix(os.Getenv("COU7_FAKE_SCENARIO"),"session_visual"))
       rejected := (name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") || (name == "Confirm delegation" && os.Getenv("COU7_FAKE_SCENARIO") == "confirm_rejected")
       if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !rejected { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,385}; if name == "Save work item" { saved = true }; if name == "Open work item macOS native checkpoint" { itemOpened = true }; if name == "Confirm delegation" { _ = os.WriteFile(os.Getenv("COU7_FAKE_CONFIRM_MARKER"),[]byte("one"),0600) } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
@@ -68,8 +68,10 @@ func main() {
     if op == "type_actor_fixture" { response["fixtureCharacters"] = 8 }
     if op == "copy_handoff" || op == "copy_session" {
       valid := !(op == "copy_handoff" && os.Getenv("COU7_FAKE_SCENARIO") == "handoff_copy_missing") && !(op == "copy_session" && os.Getenv("COU7_FAKE_SCENARIO") == "session_copy_missing")
-      response["ok"] = valid; response["gestureCount"] = 1; response["changeObserved"] = valid; response["matchesInstalledCLI"] = valid
+      response["ok"] = valid; response["gestureCount"] = 1; response["readAllowed"] = valid; response["sentinelSeeded"] = valid; response["changeObserved"] = valid; response["matchesInstalledCLI"] = valid
     }
+    if op == "prepare_session_copy" { valid:=os.Getenv("COU7_FAKE_SCENARIO") != "session_denied"; response["ok"]=valid; response["readAllowed"]=valid;response["sentinelSeeded"]=valid }
+    if op == "verify_session_copy" { valid:=os.Getenv("COU7_FAKE_SCENARIO") != "session_visual_mismatch"; response["ok"]=valid; response["readAllowed"]=true;response["sentinelSeeded"]=true;response["changeObserved"]=valid;response["matchesInstalledCLI"]=valid }
     if op == "press" {
       pressed = true; response["gestureCount"] = 1
       if name == "Delegate" { delegating = true }

@@ -319,9 +319,9 @@ try {
         if (!backToItem.ok || !handoffCapture.ok) throw new Error('handoff_view_unconfirmed');
         handoffOpened = true;ui='reopened_handoff_view_open';first='handoff_content_and_delegation_not_verified';
         const handoffCopy=await request('copy_handoff',finalItem.result.output);
-        log({stage:'reopened_handoff_comparison',interface:'native_AX_and_preapproved_pasteboard_compared_with_installed_CLI',
-          exact:handoffCopy.ok===true && handoffCopy.matchesInstalledCLI===true && handoffCopy.changeObserved===true && handoffCopy.gestureCount===1});
-        if (!handoffCopy.ok || !handoffCopy.matchesInstalledCLI || !handoffCopy.changeObserved || handoffCopy.gestureCount!==1) throw new Error('handoff_content_unconfirmed');
+        const handoffExact=handoffCopy.ok===true && handoffCopy.readAllowed===true && handoffCopy.sentinelSeeded===true && handoffCopy.matchesInstalledCLI===true && handoffCopy.changeObserved===true && handoffCopy.gestureCount===1;
+        log({stage:'reopened_handoff_comparison',interface:'native_AX_and_preapproved_pasteboard_compared_with_installed_CLI',exact:handoffExact});
+        if (!handoffExact) throw new Error('handoff_content_unconfirmed');
         const returnItem=await request('press','Back to work item','AXButton');
         if (!returnItem.ok || returnItem.gestureCount!==1) throw new Error('handoff_return_unconfirmed');
         const openDelegation=await request('wait','Open delegation','AXButton');
@@ -332,11 +332,20 @@ try {
         await request('inspect_detail');
         const delegationCapture=await request('capture','delegation');
         log({stage:'linked_delegation_observation',interface:'native_AX_and_ScreenCaptureKit',copyControlObserved:copyId.ok===true,captured:delegationCapture.ok===true});
-        if (!copyId.ok || !copyId.enabled || !delegationCapture.ok) throw new Error('linked_delegation_view_unconfirmed');
-        const sessionCopy=await request('copy_session',finalItem.job.sessionId);
-        log({stage:'linked_session_comparison',interface:'native_AX_and_preapproved_pasteboard_compared_with_installed_CLI',
-          exact:sessionCopy.ok===true && sessionCopy.matchesInstalledCLI===true && sessionCopy.changeObserved===true && sessionCopy.gestureCount===1});
-        if (!sessionCopy.ok || !sessionCopy.matchesInstalledCLI || !sessionCopy.changeObserved || sessionCopy.gestureCount!==1) throw new Error('linked_session_unconfirmed');
+        if (!delegationCapture.ok) throw new Error('linked_delegation_view_unconfirmed');
+        let sessionCopy,sessionGesture;
+        if (copyId.ok && copyId.enabled) {
+          sessionCopy=await request('copy_session',finalItem.job.sessionId);sessionGesture=sessionCopy.gestureCount;
+        } else {
+          const prepared=await request('prepare_session_copy',finalItem.job.sessionId);
+          if (!prepared.ok || !prepared.readAllowed || !prepared.sentinelSeeded) throw new Error('session_copy_precondition_unconfirmed');
+          const click=await request('visual_press','Copy session ID');sessionGesture=click.gestureCount;
+          if (!click.ok || sessionGesture!==1) throw new Error('linked_session_copy_gesture_unconfirmed');
+          sessionCopy=await request('verify_session_copy');
+        }
+        const sessionExact=sessionCopy.ok===true && sessionCopy.readAllowed===true && sessionCopy.sentinelSeeded===true && sessionCopy.matchesInstalledCLI===true && sessionCopy.changeObserved===true && sessionGesture===1;
+        log({stage:'linked_session_comparison',interface:'native_AX_and_preapproved_pasteboard_compared_with_installed_CLI',exact:sessionExact});
+        if (!sessionExact) throw new Error('linked_session_unconfirmed');
         if (workItemMutations!==1 || delegationGestures!==1) throw new Error('native_mutation_count_unconfirmed');
         ui='native_full_gate_verified';first='none';
       }
