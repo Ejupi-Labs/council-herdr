@@ -1,6 +1,6 @@
 import { spawn, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +54,9 @@ function parseRows(path) {
   catch { return []; }
 }
 try {
+  const canonical = realpathSync.native(project) === project;
+  log({ stage:'project_path_preflight', interface:'filesystem_readonly', canonical });
+  if (!canonical) throw new Error('project_path_not_canonical');
   const pre = await waitFor(x => x.stage === 'preflight');
   const input = await waitFor(x => x.stage === 'native_input');
   const focus = await waitFor(x => x.stage === 'herdr_native_focus');

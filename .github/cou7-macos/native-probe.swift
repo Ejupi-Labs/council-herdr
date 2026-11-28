@@ -344,18 +344,19 @@ func startActorServer(_ target: pid_t) {
                 if control == "New work item", let local = plan["local"] as? [Double], local.count == 2 {
                     formYOffset = Int(local[1]) - 285
                 }
-                if control == "Select role" {
+                if inputControl {
                     var discarded = 0
                     while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
                 }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
-                if control == "Select role" { _ = signals.semaphore.wait(timeout:.now() + 3) }
+                let focusNotification = inputControl ? signals.semaphore.wait(timeout:.now() + 3) == .success : false
                 focusControl = ["Title field","Criteria field"].contains(control) ? control : nil
                 fieldPoint = focusControl == nil ? nil : click
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "control":control,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),
-                      "systemAXHitMatchesTargetTwice":true, "rawWindowListTargetRank":targetRank as Any? ?? NSNull(), "targetGeometryUnchanged":true])
+                      "systemAXHitMatchesTargetTwice":true, "rawWindowListTargetRank":targetRank as Any? ?? NSNull(),
+                      "focusNotificationObserved":focusNotification, "targetGeometryUnchanged":true])
                 continue
             }
             if op == "capture" {

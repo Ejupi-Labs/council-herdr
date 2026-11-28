@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 root=$(mktemp -d /tmp/cou7-mac.XXXXXXXX) || exit 1
+root=$(cd "$root" && pwd -P) || exit 1
 evidence="$RUNNER_TEMP/cou7-macos-evidence"
 harness="$GITHUB_WORKSPACE/harness"
 council="$GITHUB_WORKSPACE/council"
@@ -62,6 +63,9 @@ cp "$harness/.github/cou7-macos/shifted-form-replay.json" "$evidence/offline-shi
 cp "$harness/.github/cou7-macos/shifted-input-replay.json" "$evidence/offline-shifted-input-replay.json"
 cp "$harness/.github/cou7-macos/redact-png-replay.json" "$evidence/offline-redact-png-replay.json"
 cp "$harness/.github/cou7-macos/title-empty-replay.json" "$evidence/offline-title-empty-replay.json"
+cp "$harness/.github/cou7-macos/project-alias-replay.json" "$evidence/offline-project-alias-replay.json"
+cp "$harness/.github/cou7-macos/criteria-focus-replay.json" "$evidence/offline-criteria-focus-replay.json"
+say 'harness_project_path=physical_temporary_root'
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
