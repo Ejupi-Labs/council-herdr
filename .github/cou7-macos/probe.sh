@@ -50,6 +50,7 @@ cp "$harness/.github/cou7-macos/observer-replay.json" "$evidence/offline-observe
 cp "$harness/.github/cou7-macos/visual-plan-replay.json" "$evidence/offline-visual-plan-replay.json"
 cp "$harness/.github/cou7-macos/hit-replay.json" "$evidence/offline-hit-replay.json"
 cp "$harness/.github/cou7-macos/collector-replay.json" "$evidence/offline-collector-replay.json"
+cp "$harness/.github/cou7-macos/ax-hit-replay.json" "$evidence/offline-ax-hit-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"

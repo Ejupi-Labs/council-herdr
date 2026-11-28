@@ -164,6 +164,13 @@ func startActorServer(_ target: pid_t) {
                 let topOwner = hits.first?[kCGWindowOwnerPID as String] as? Int
                 let topClass = topOwner == nil ? "none" : topOwner == Int(target) ? "target" : topOwner == Int(getpid()) ? "actor" : "other"
                 let targetInfo = info.first { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) && ($0[kCGWindowNumber as String] as? Int) == Int(windowID) }
+                var hitElement: AXUIElement?
+                let hitError = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(click.x), Float(click.y), &hitElement)
+                var hitPid: pid_t = 0
+                let hitPidError = hitElement.map { AXUIElementGetPid($0, &hitPid) } ?? .failure
+                let hitClass = hitError != .success || hitPidError != .success ? "unavailable" : hitPid == target ? "target" : hitPid == getpid() ? "actor" : "other"
+                let hitRole = hitElement.flatMap { axValue($0, kAXRoleAttribute).1 as? String } ?? "unavailable"
+                let hitTitleMatches = hitElement.flatMap { axValue($0, kAXTitleAttribute).1 as? String } == "Work items"
                 guard let top = hits.first,
                       topOwned, topWindowMatches,
                       let current = top[kCGWindowBounds as String] as? [String: Any],
@@ -177,7 +184,10 @@ func startActorServer(_ target: pid_t) {
                           "topmostOwned":topOwned, "windowIdMatches":topWindowMatches, "topClass":topClass,
                           "topLayer":hits.first?[kCGWindowLayer as String] as Any? ?? NSNull(),
                           "topAlpha":hits.first?[kCGWindowAlpha as String] as Any? ?? NSNull(),
+                          "topBounds":hits.first?[kCGWindowBounds as String] as Any? ?? NSNull(),
                           "targetRank":targetRank as Any? ?? NSNull(), "targetBounds":targetInfo?[kCGWindowBounds as String] as Any? ?? NSNull(),
+                          "axHitError":hitError.rawValue, "axHitPidError":hitPidError.rawValue, "axHitClass":hitClass,
+                          "axHitRole":hitRole, "axHitTitleMatches":hitTitleMatches,
                           "frame":["x":frame.minX,"y":frame.minY,"width":frame.width,"height":frame.height], "point":point]); continue
                 }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
