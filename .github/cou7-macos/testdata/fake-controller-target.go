@@ -32,7 +32,7 @@ func main() {
   output(map[string]any{"stage":"preflight","axTrusted":true,"postEvent":true,"onConsole":true,"loginDone":true,"displayCount":1})
   output(map[string]any{"stage":"native_input","pass":true,"eventPosted":true,"ownProcessFrontmost":true})
   output(map[string]any{"stage":"herdr_native_focus","pass":true,"targetWindowPidMatches":true,"targetFrontmost":true,"targetActive":true,"targetExecutingCpuType":16777228,"actorPosixSession":1,"targetPosixSession":1})
-  scanner := bufio.NewScanner(os.Stdin); pressed := false; saved := false; delegating := false
+  scanner := bufio.NewScanner(os.Stdin); pressed := false; saved := false; delegating := false; itemOpened := false; handoffOpened := false
   for scanner.Scan() {
     var r map[string]any
     if json.Unmarshal(scanner.Bytes(), &r) != nil { continue }
@@ -49,7 +49,9 @@ func main() {
     }
     if op == "lookup" || op == "wait" {
       available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed) ||
-        (name == "Delegate" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "detail_missing") || (name == "Confirm delegation" && delegating))
+        (name == "Delegate" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "detail_missing") || (name == "Confirm delegation" && delegating) ||
+        (name == "Open work item macOS native checkpoint" && saved && os.Getenv("COU7_FAKE_SCENARIO") != "queue_missing") ||
+        (name == "Read saved handoff" && itemOpened && os.Getenv("COU7_FAKE_SCENARIO") != "handoff_missing") || (name == "Back to work item" && handoffOpened))
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
@@ -66,6 +68,8 @@ func main() {
     if op == "press" {
       pressed = true; response["gestureCount"] = 1
       if name == "Delegate" { delegating = true }
+      if name == "Open work item macOS native checkpoint" { itemOpened = true }
+      if name == "Read saved handoff" { handoffOpened = true }
       if p := os.Getenv("COU7_FAKE_LOG"); p != "" { _ = os.WriteFile(p, []byte("one synthetic navigation"), 0600) }
     }
     output(response)

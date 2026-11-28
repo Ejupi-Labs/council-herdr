@@ -286,7 +286,7 @@ func startActorServer(_ target: pid_t) {
                 var queue = (raw as? [AXUIElement]) ?? [], visited = 0
                 var controls:[[String:Any]] = []
                 var delegateFields:[(AXUIElement,[String:Double])] = []
-                let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Read saved handoff","Back to work items","macOS native checkpoint","Actor name","Cancel","verifier","Responsible role"]
+                let allow:Set<String> = ["Delegate","Confirm delegation","Open delegation","Open work item","Open work item macOS native checkpoint","Read saved handoff","Saved handoff","Back to work item","Back to work items","Copy session ID","Work items","Result ready","macOS native checkpoint","Actor name","Cancel","verifier","Responsible role"]
                 while !queue.isEmpty && visited < 1200 {
                     let element=queue.removeFirst(); visited += 1
                     let role=axValue(element,kAXRoleAttribute).1 as? String ?? "unknown"
@@ -499,7 +499,7 @@ func startActorServer(_ target: pid_t) {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail","delegate","actor","reopened"].contains(captureName) else {
+                      let captureName = request["name"] as? String, ["failure","after","title","form","role","detail","delegate","actor","reopened","reopened-items","reopened-item","handoff","delegation"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -526,7 +526,7 @@ func startActorServer(_ target: pid_t) {
                             done.signal(); return
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
-                        if ["title","form","role","detail","delegate","actor","reopened","failure"].contains(captureName) {
+                        if ["title","form","role","detail","delegate","actor","reopened","reopened-items","reopened-item","handoff","delegation","failure"].contains(captureName) {
                             guard let root = ProcessInfo.processInfo.environment["COU7_ROOT"],
                                   let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
                                   let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {
@@ -543,7 +543,7 @@ func startActorServer(_ target: pid_t) {
                             let helper = Process()
                             helper.executableURL = URL(fileURLWithPath:node)
                             let delegateView = ["delegate","actor"].contains(captureName)
-                            let redactionTop = ["detail","reopened"].contains(captureName) ? 530 : delegateView ? 244 : 315 + formYOffset
+                            let redactionTop = ["reopened-items","handoff","delegation"].contains(captureName) ? 650 : ["detail","reopened","reopened-item"].contains(captureName) ? 530 : delegateView ? 244 : 315 + formYOffset
                             helper.arguments = delegateView ? ["\(harness)/.github/cou7-macos/redact-delegate.cjs", scratch.path, url.path, "\(harness)/.github/cou7-macos"] :
                                 ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(redactionTop), "900"]
                             let output = Pipe()
@@ -555,8 +555,8 @@ func startActorServer(_ target: pid_t) {
                                       let report=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
                                       report["verified"] as? Bool == true, let redactionRight=report["right"] as? Int else { throw NSError(domain:"cou7_redaction", code:1) }
                                 result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
-                                          "redactedBand":true, "redactedPathBand":(["failure","reopened"].contains(captureName) == false),
-                                          "syntheticPathMayRemain":["failure","reopened"].contains(captureName), "redactionTop":redactionTop,"redactionRight":redactionRight]
+                                          "redactedBand":true, "redactedPathBand":(["failure","reopened","reopened-items","reopened-item","handoff","delegation"].contains(captureName) == false),
+                                          "syntheticPathMayRemain":["failure","reopened","reopened-items","reopened-item","handoff","delegation"].contains(captureName), "redactionTop":redactionTop,"redactionRight":redactionRight]
                             } catch { result = ["ok":false, "reason":"capture_redaction_failed"] }
                             try? FileManager.default.removeItem(at:scratch)
                             done.signal(); return
@@ -575,7 +575,7 @@ func startActorServer(_ target: pid_t) {
                 emit(result); continue
             }
             guard ["lookup", "wait", "press"].contains(op), let name = request["name"] as? String,
-                  ["Work items", "New work item", "Save work item", "Delegate", "Confirm delegation"].contains(name),
+                  ["Work items", "New work item", "Save work item", "Delegate", "Confirm delegation", "Open work item macOS native checkpoint", "Read saved handoff", "Back to work item", "Open delegation", "Copy session ID"].contains(name),
                   let expectedRole = request["role"] as? String,
                   ["AXRadioButton", "AXButton"].contains(expectedRole) else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"unsupported_request"]); continue

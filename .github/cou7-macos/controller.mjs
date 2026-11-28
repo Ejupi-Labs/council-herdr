@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { startCollector } from './collector-client.mjs';
 
 const require = createRequire(import.meta.url);
@@ -14,7 +15,7 @@ const [native, app, targetPid, project, evidence, initialInspection] = process.a
 const actor = spawn(native, ['server', targetPid], { stdio: ['pipe', 'pipe', 'ignore'] });
 const lines = createInterface({ input: actor.stdout });
 const seen = [], waiters = new Set();
-let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false, delegateFormObserved = false, actorVerified = false, delegationAttempts = 0, delegationGestures = 0, deliveryVerified = false;
+let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false, delegateFormObserved = false, actorVerified = false, delegationAttempts = 0, delegationGestures = 0, deliveryVerified = false, reopenVerified = false, itemReopened = false, handoffOpened = false;
 const log = value => process.stdout.write(JSON.stringify(value) + '\n');
 function publish(value) {
   seen.push(value); log(value);
@@ -136,7 +137,7 @@ try {
   let bothExact = false;
   try {
     if (titleClick.local[1] !== 385) throw new Error('caret_geometry_unavailable');
-    const normalized = `${process.env.COU7_ROOT}/ocr-form-${process.pid}.png`;
+    const normalized = `${process.env.COU7_ROOT}/ocr-form-${randomUUID()}.png`;
     const norm = await exec(process.execPath, [fileURLToPath(new URL('./normalize-caret.cjs',import.meta.url)), `${evidence}/form-native.png`, normalized], {timeout:10000});
     const normResult = JSON.parse(norm.stdout);
     log({stage:'criteria_ocr_normalization',interface:'private_PNG_copy',verified:normResult.verified === true,caretPresent:normResult.caretPresent === true});
@@ -273,18 +274,56 @@ try {
         const afterReopen=await overlayState('overlay_after_reopen');
         log({stage:'workspace_reopen_observation',interface:'Desktop_command_readonly_status',present:afterReopen});
         if (afterReopen !== true) throw new Error('workspace_reopen_unconfirmed');
+        reopenVerified = true;
         const workspaceTab=await request('wait','Work items','AXRadioButton');
+        const reopenedInspection=await request('inspect_detail');
         const reopenedCapture=await request('capture','reopened');
-        log({stage:'reopened_window_observation',interface:'native_AX_and_ScreenCaptureKit',workspaceTabObserved:workspaceTab.ok === true,captured:reopenedCapture.ok === true});
+        log({stage:'reopened_window_observation',interface:'native_AX_and_ScreenCaptureKit',workspaceTabObserved:workspaceTab.ok === true,
+          inspectionComplete:reopenedInspection.ok === true,captured:reopenedCapture.ok === true});
         if (!reopenedCapture.ok) throw new Error('reopened_window_capture_failed');
         ui=confirmation?.ok===true && confirmation.gestureCount===1 ? 'delegation_result_workspace_reopened' : 'delegation_result_gesture_unconfirmed';
         first='reopened_handoff_not_observed';
+        const finalList=await invoke(['list']), finalShow=await invoke(['show','--id',created.id]), finalItem=finalShow.item;
+        const sameItem=finalList.success===true && finalList.project===project && Array.isArray(finalList.items) && finalList.items.length===1 &&
+          Array.isArray(finalList.errors) && finalList.errors.length===0 && finalList.items[0].id===created.id && finalShow.success===true &&
+          finalShow.project===project && finalItem?.id===created.id && finalItem.title==='macOS native checkpoint' && finalItem.roleId==='verifier' &&
+          JSON.stringify(finalItem.criteria)===JSON.stringify(['Name the first heading.','Give a concrete next action.']) && finalItem.state==='result_ready' &&
+          finalItem.job?.linked===true && finalItem.job.sessionId===observed?.job?.sessionId && finalItem.job.deliveryState==='acknowledged' && finalItem.job.outcome==='completed' &&
+          finalItem.result?.source==='terminal_screen' && finalItem.nextAction==='Review the handoff against the acceptance criteria.' &&
+          String(finalItem.result?.output ?? '').includes('Heading: # macOS Native Checkpoint') && String(finalItem.result?.output ?? '').includes('Next action: compare the heading with the saved criteria.');
+        log({stage:'reopened_cli_binding',interface:'installed_CLI_readonly',sameItemAndJob:sameItem,id:finalItem?.id ?? null,
+          sessionId:finalItem?.job?.sessionId ?? null,revision:finalItem?.lifecycle?.revision ?? null,state:finalItem?.state ?? null,
+          nextAction:finalItem?.nextAction ?? null,resultSource:finalItem?.result?.source ?? null});
+        if (!sameItem) throw new Error('reopened_item_binding_mismatch');
+        const tabClick=workspaceTab.ok && workspaceTab.enabled ? await request('press','Work items','AXRadioButton') : await request('visual_press','Work items');
+        if (!tabClick.ok || tabClick.gestureCount!==1) throw new Error('reopened_work_items_navigation_unconfirmed');
+        const openItem=await request('wait','Open work item macOS native checkpoint','AXButton');
+        await request('inspect_detail');
+        const listCapture=await request('capture','reopened-items');
+        log({stage:'reopened_item_queue',interface:'native_AX_and_ScreenCaptureKit',openControlObserved:openItem.ok === true,captured:listCapture.ok === true});
+        if (!openItem.ok || !openItem.enabled || !listCapture.ok) throw new Error('reopened_item_control_unavailable');
+        const itemClick=await request('press','Open work item macOS native checkpoint','AXButton');
+        if (!itemClick.ok || itemClick.gestureCount!==1) throw new Error('reopened_item_navigation_unconfirmed');
+        const readHandoff=await request('wait','Read saved handoff','AXButton');
+        await request('inspect_detail');
+        const itemCapture=await request('capture','reopened-item');
+        log({stage:'reopened_item_observation',interface:'native_AX_and_ScreenCaptureKit',handoffControlObserved:readHandoff.ok === true,captured:itemCapture.ok === true});
+        if (!readHandoff.ok || !readHandoff.enabled || !itemCapture.ok) throw new Error('reopened_handoff_control_unavailable');
+        itemReopened = true;
+        const handoffClick=await request('press','Read saved handoff','AXButton');
+        if (!handoffClick.ok || handoffClick.gestureCount!==1) throw new Error('handoff_navigation_unconfirmed');
+        const backToItem=await request('wait','Back to work item','AXButton');
+        await request('inspect_detail');
+        const handoffCapture=await request('capture','handoff');
+        log({stage:'reopened_handoff_observation',interface:'native_AX_and_ScreenCaptureKit',backControlObserved:backToItem.ok === true,captured:handoffCapture.ok === true});
+        if (!backToItem.ok || !handoffCapture.ok) throw new Error('handoff_view_unconfirmed');
+        handoffOpened = true;ui='reopened_handoff_view_open';first='handoff_content_and_delegation_not_verified';
       }
     }
   }
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
-  ui = deliveryVerified ? 'delegation_result_reopen_unconfirmed' : delegationAttempts && delegationGestures !== 0 ? 'delegation_outcome_unconfirmed' : actorVerified ? 'actor_verified_confirmation_not_sent' : delegateFormObserved ? 'delegate_form_open_actor_unconfirmed' : createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
+  ui = handoffOpened ? 'reopened_handoff_view_open' : itemReopened ? 'reopened_item_handoff_unconfirmed' : reopenVerified ? 'workspace_reopened_item_unconfirmed' : deliveryVerified ? 'delegation_result_reopen_unconfirmed' : delegationAttempts && delegationGestures !== 0 ? 'delegation_outcome_unconfirmed' : actorVerified ? 'actor_verified_confirmation_not_sent' : delegateFormObserved ? 'delegate_form_open_actor_unconfirmed' : createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
   if (overlayOpened) {
     try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
     await appCommand('failure_shot', ['shot', `${process.env.COU7_ROOT}/failure-internal.png`]);
