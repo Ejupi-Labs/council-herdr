@@ -1,9 +1,9 @@
 import { spawn, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { evaluate } = require('./ui-gate.cjs');
@@ -12,7 +12,7 @@ const [native, app, targetPid, project, evidence, initialInspection] = process.a
 const actor = spawn(native, ['server', targetPid], { stdio: ['pipe', 'pipe', 'ignore'] });
 const lines = createInterface({ input: actor.stdout });
 const seen = [], waiters = new Set();
-let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false;
+let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0;
 const log = value => process.stdout.write(JSON.stringify(value) + '\n');
 function publish(value) {
   seen.push(value); log(value);
@@ -142,17 +142,42 @@ try {
   if (!roleClick.ok || roleClick.gestureCount !== 1) throw new Error('role_selection_gesture_unconfirmed');
   await request('inspect_form');
   if (!(await request('capture', 'role')).ok) throw new Error('role_capture_failed');
-  ui = 'synthetic_fields_verified_role_selection_sent';
-  first = 'role_selection_requires_visual_verification';
+  let rolePlan, roleTextExact = false;
+  try {
+    const p = await exec(process.execPath, [fileURLToPath(new URL('./visual-save-plan.cjs',import.meta.url)), `${evidence}/role-native.png`, fileURLToPath(new URL('.',import.meta.url)), '0', '0'], {timeout:10000});
+    rolePlan = JSON.parse(p.stdout);
+    const v = await exec(vision, [`${evidence}/role-native.png`, String(titleClick.local[1] - 385), 'both'], {timeout:20000});
+    const text = JSON.parse(v.stdout); roleTextExact = text.titleExact === true && text.criteriaExact === true;
+  } catch {}
+  log({ stage:'pre_save_visual_readback', interface:'ScreenCaptureKit_and_Vision', selectedRole:rolePlan?.selectedRoleBorder === true,
+    saveEnabled:rolePlan?.saveEnabledAppearance === true, titleAndCriteriaExact:roleTextExact });
+  if (!rolePlan?.matched || !roleTextExact) throw new Error('pre_save_visual_readback_absent');
+  const observerURL = process.env.COU7_OBSERVER ? pathToFileURL(process.env.COU7_OBSERVER).href : new URL('./observe-created.mjs',import.meta.url).href;
+  const { armCreated } = await import(observerURL);
+  const observation = await armCreated(project, process.env.COU7_NODE, process.env.COU7_CLI);
+  if (!observation.active()) throw new Error('save_observer_unavailable');
+  let save, gestureUnknown = false;
+  workItemMutationAttempts = 1;
+  try { save = await request('visual_press', 'Save work item'); } catch { gestureUnknown = true; }
+  workItemMutations = gestureUnknown ? null : save?.gestureCount === 1 ? 1 : 0;
+  if (save && !save.ok && !save.gestureCount) { observation.cancel(); await observation.result; throw new Error('save_gesture_guard_rejected'); }
+  const created = await observation.result;
+  log({ stage:'created_readback', interface:'installed_CLI_readonly', pass:created.pass, reason:created.reason ?? null,
+    observation:created.observation, id:created.id ?? null, revision:created.revision ?? null,
+    nativeGestureObserved:save?.ok === true && save.gestureCount === 1, nativeGestureUnknown:gestureUnknown });
+  if (!created.pass) throw new Error('save_readback_uncertain');
+  writeFileSync(`${process.env.COU7_ROOT}/ui-created.json`, JSON.stringify({id:created.id,revision:created.revision}));
+  ui = save?.ok === true && save.gestureCount === 1 ? 'work_item_created_by_ui' : 'work_item_created_gesture_unconfirmed';
+  first = 'delegation_not_attempted';
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
-  ui = 'incomplete_before_work_item_mutation';
+  ui = workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
   if (overlayOpened) {
     try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
     await appCommand('failure_shot', ['shot', `${process.env.COU7_ROOT}/failure-internal.png`]);
   }
 } finally {
-  log({ stage:'controller_summary', ui, firstFailure:first, workItemMutations:0 });
+  log({ stage:'controller_summary', ui, firstFailure:first, workItemMutations, workItemMutationAttempts });
   if (!actorExited) {
     try { await request('quit'); } catch { actor.kill('SIGTERM'); }
   }

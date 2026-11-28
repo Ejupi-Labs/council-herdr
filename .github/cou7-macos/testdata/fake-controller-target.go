@@ -31,12 +31,18 @@ func main() {
     id, op, name := r["id"], r["op"], r["name"]
     response := map[string]any{"stage":"actor_response","id":id,"ok":true}
     if op == "quit" { output(response); return }
+    if op == "capture" && name == "role" {
+      source := os.Getenv("COU7_FAKE_ROLE_FRAME")
+      if os.Getenv("COU7_FAKE_SCENARIO") == "role_unselected" { source = os.Getenv("COU7_FAKE_UNSELECTED_FRAME") }
+      frame, err := os.ReadFile(source); if err != nil { response["ok"] = false } else if os.WriteFile(filepath.Join(os.Getenv("COU7_FAKE_EVIDENCE"),"role-native.png"),frame,0600) != nil { response["ok"] = false }
+    }
     if op == "lookup" || op == "wait" {
       available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed))
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
-      if (name == "Title field" || name == "Criteria field" || name == "Select role") && os.Getenv("COU7_FAKE_SCENARIO") != "missing" { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,424} } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
+      allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item"
+      if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !(name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,424} } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
     if op == "focus_info" { response["role"] = "AXTextField" }
     if op == "type_title_fixture" { response["fixtureCharacters"] = 23 }

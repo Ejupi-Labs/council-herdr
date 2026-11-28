@@ -17,7 +17,7 @@ socket_dir=$(mktemp -d /tmp/c7.XXXXXXXX) || exit 1
 chmod 700 "$socket_dir"
 export HC_SOCKET="$socket_dir/c.sock"
 facts="$evidence/facts.txt"
-input='not_run'; ui='not_run'; core='not_run'; cli='not_run'; package='not_run'; first='none'; app_pid=''
+input='not_run'; ui='not_run'; core='not_run'; cli='not_run'; package='not_run'; first='none'; app_pid=''; mutations='not_run'
 say() { printf '%s\n' "$*" | tee -a "$facts"; }
 run() {
   label="$1"; limit="$2"; shift 2
@@ -65,6 +65,8 @@ cp "$harness/.github/cou7-macos/redact-png-replay.json" "$evidence/offline-redac
 cp "$harness/.github/cou7-macos/title-empty-replay.json" "$evidence/offline-title-empty-replay.json"
 cp "$harness/.github/cou7-macos/project-alias-replay.json" "$evidence/offline-project-alias-replay.json"
 cp "$harness/.github/cou7-macos/criteria-focus-replay.json" "$evidence/offline-criteria-focus-replay.json"
+cp "$harness/.github/cou7-macos/save-plan-replay.json" "$evidence/offline-save-plan-replay.json"
+cp "$harness/.github/cou7-macos/observe-created-replay.json" "$evidence/offline-observe-created-replay.json"
 say 'harness_project_path=physical_temporary_root'
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
@@ -227,6 +229,7 @@ if [ "$input" = pass ] && kill -0 "$app_pid" 2>/dev/null && [ -x "$root/native-p
   cat "$root/persistent_controller.out" >> "$facts" 2>/dev/null || true
   ui=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.ui||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
   first=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.firstFailure||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
+  mutations=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse),x=a.find(x=>x.stage==="controller_summary");console.log(x?.workItemMutations===null?"unknown":Number.isInteger(x?.workItemMutations)?x.workItemMutations:"unknown")}catch{console.log("unknown")}' "$root/persistent_controller.out")
   run post_actor_AX_inspection 20 "$root/native-probe" inspect "$app_pid" || true
   cat "$root/post_actor_AX_inspection.out" >> "$facts" 2>/dev/null || true
 elif [ "$input" = pass ]; then
@@ -236,7 +239,7 @@ else
   ui=blocked_before_any_UI_mutation
   first="$input"
 fi
-say 'work_item_ui_mutations=none'
+say "work_item_ui_gestures_observed=$mutations"
 say 'cli_fallback=not_run'
 say 'cleanup=only_finished_owned_probe_removed_remaining_isolated_processes_to_runner_teardown'
 if [ -n "$app_pid" ] && kill -0 "$app_pid" 2>/dev/null; then kill "$app_pid" 2>/dev/null || true; fi

@@ -115,6 +115,7 @@ func startActorServer(_ target: pid_t) {
         var formYOffset = 0
         var focusControl: String?, typedFields = Set<String>()
         var fieldPoint: CGPoint?
+        var saveGestureSent = false
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
@@ -240,7 +241,8 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role"].contains(control),
+                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role","Save work item"].contains(control),
+                      control != "Save work item" || !saveGestureSent,
                       AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
@@ -251,7 +253,7 @@ func startActorServer(_ target: pid_t) {
                 let done = DispatchSemaphore(value:0)
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
                 let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
-                let inputControl = ["Title field","Criteria field","Select role"].contains(control)
+                let inputControl = ["Title field","Criteria field","Select role","Save work item"].contains(control)
                 let imageDir = inputControl ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
                 let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(inputControl ? "input-before-private.png" : imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
@@ -277,7 +279,7 @@ func startActorServer(_ target: pid_t) {
                 }
                 let helper = Process(); let pipe = Pipe()
                 helper.executableURL = URL(fileURLWithPath:node)
-                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : "visual-input-plan.cjs"
+                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
                 if inputControl { helper.arguments?.append(control) }
@@ -348,6 +350,7 @@ func startActorServer(_ target: pid_t) {
                     var discarded = 0
                     while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
                 }
+                if control == "Save work item" { saveGestureSent = true }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 let focusNotification = inputControl ? signals.semaphore.wait(timeout:.now() + 3) == .success : false
                 focusControl = ["Title field","Criteria field"].contains(control) ? control : nil
