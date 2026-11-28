@@ -21,6 +21,7 @@ function ready() {
     const check = () => { if (existsSync(path)) finish(); };
     const watcher = watch(root, check);
     timer = setTimeout(() => finish(new Error('fixture_ready_not_observed')), 70000);
+    emit('collector_armed', { interface:'filesystem_event', target:'owned_synthetic_fixture' });
     check();
   });
 }

@@ -43,7 +43,7 @@ func main() {
     }
     if op == "visual_press" {
       allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item"
-      if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !(name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,424}; if name == "Save work item" { saved = true } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
+      if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !(name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,385}; if name == "Save work item" { saved = true } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
     if op == "focus_info" { response["role"] = "AXTextField" }
     if op == "type_title_fixture" { response["fixtureCharacters"] = 23 }

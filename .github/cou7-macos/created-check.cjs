@@ -7,6 +7,7 @@ function validate(list,shown,project) {
  const valid=validId&&rows[0].id===item.id&&item.title==='macOS native checkpoint'&&item.roleId==='verifier'&&
   JSON.stringify(item.criteria)===JSON.stringify(['Name the first heading.','Give a concrete next action.'])&&
   item.state==='draft'&&item.lifecycle?.revision===1&&item.job===null;
- return valid?{pass:true,id:item.id,revision:item.lifecycle.revision}:{pass:false,reason:'item_mismatch'};
+ return valid?{pass:true,id:item.id,revision:item.lifecycle.revision,title:item.title,roleId:item.roleId,
+  criteria:item.criteria,state:item.state,projectMatches:true,jobAbsent:true}:{pass:false,reason:'item_mismatch'};
 }
 module.exports={validate};

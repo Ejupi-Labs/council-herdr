@@ -133,7 +133,12 @@ try {
   if (!(await request('capture', 'form')).ok) throw new Error('criteria_capture_failed');
   let bothExact = false;
   try {
-    const output = await exec(vision, [`${evidence}/form-native.png`, String(titleClick.local[1] - 385), 'both'], {timeout:20000});
+    if (titleClick.local[1] !== 385) throw new Error('caret_geometry_unavailable');
+    const normalized = `${process.env.COU7_ROOT}/ocr-form-${process.pid}.png`;
+    const norm = await exec(process.execPath, [fileURLToPath(new URL('./normalize-caret.cjs',import.meta.url)), `${evidence}/form-native.png`, normalized], {timeout:10000});
+    const normResult = JSON.parse(norm.stdout);
+    log({stage:'criteria_ocr_normalization',interface:'private_PNG_copy',verified:normResult.verified === true,caretPresent:normResult.caretPresent === true});
+    const output = await exec(vision, [normalized, '0', 'both'], {timeout:20000});
     const recognized = JSON.parse(output.stdout);
     bothExact = recognized.titleExact === true && recognized.criteriaExact === true;
   } catch {}
@@ -164,6 +169,8 @@ try {
   const created = await observation.result;
   log({ stage:'created_readback', interface:'installed_CLI_readonly', pass:created.pass, reason:created.reason ?? null,
     observation:created.observation, id:created.id ?? null, revision:created.revision ?? null,
+    title:created.title ?? null, roleId:created.roleId ?? null, criteria:created.criteria ?? null, state:created.state ?? null,
+    projectMatches:created.projectMatches ?? false, jobAbsent:created.jobAbsent ?? false,
     nativeGestureObserved:save?.ok === true && save.gestureCount === 1, nativeGestureUnknown:gestureUnknown });
   if (!created.pass) throw new Error('save_readback_uncertain');
   createdVerified = true;
