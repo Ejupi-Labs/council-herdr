@@ -71,12 +71,17 @@ try {
   log({ stage:'workspace_status', interface:'Desktop_command_readonly', councilOverlay:overlay });
   if (!overlay) throw new Error('workspace_overlay_not_observed');
   const lookup = await request('wait', 'Work items', 'AXRadioButton');
-  if (!lookup.ok || !lookup.enabled) throw new Error('work_items_control_unavailable');
-  await appCommand('workspace_shot', ['shot', `${evidence}/workspace-internal.png`]);
-  const click = await request('press', 'Work items', 'AXRadioButton');
-  if (!click.ok || click.gestureCount !== 1) throw new Error('work_items_navigation_unconfirmed');
+  let click;
+  if (lookup.ok && lookup.enabled) {
+    await appCommand('workspace_shot', ['shot', `${evidence}/workspace-internal.png`]);
+    click = await request('press', 'Work items', 'AXRadioButton');
+  } else {
+    click = await request('visual_press', 'Work items');
+  }
+  if (!click.ok || click.gestureCount !== 1) throw new Error(click.reason === 'visual_plan_rejected' ? 'visual_plan_rejected' : 'work_items_navigation_unconfirmed');
   const post = await request('wait', 'New work item', 'AXButton');
   log({ stage:'work_items_postcondition', interface:'native_AX_readonly', observed:post.ok === true, enabled:post.enabled === true });
+  try { await request('capture', 'after'); } catch { log({ stage:'native_after_capture', ok:false }); }
   if (!post.ok) throw new Error('work_items_postcondition_absent');
   await appCommand('work_items_shot', ['shot', `${evidence}/work-items-internal.png`]);
   ui = 'work_items_list_observed';

@@ -101,11 +101,88 @@ func startActorServer(_ target: pid_t) {
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            if op == "visual_press" {
+                let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                guard request["name"] as? String == "Work items", AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+                      CGPreflightScreenCaptureAccess(), front,
+                      let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
+                      let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
+                      let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_permission_or_focus_missing"]); continue
+                }
+                let done = DispatchSemaphore(value:0)
+                var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
+                let imageURL = URL(fileURLWithPath:directory).appendingPathComponent("visual-before-native.png")
+                SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
+                    guard let content, error == nil else { done.signal(); return }
+                    let windows = content.windows.filter { $0.owningApplication?.processID == target && $0.frame.width > 100 && $0.frame.height > 100 }
+                    guard windows.count == 1 else { done.signal(); return }
+                    let window = windows[0]
+                    let filter = SCContentFilter(desktopIndependentWindow:window)
+                    let config = SCStreamConfiguration()
+                    config.width = max(1, Int(window.frame.width)); config.height = max(1, Int(window.frame.height))
+                    SCScreenshotManager.captureImage(contentFilter:filter, configuration:config) { image, error in
+                        guard let image, error == nil,
+                              let destination = CGImageDestinationCreateWithURL(imageURL as CFURL, "public.png" as CFString, 1, nil) else { done.signal(); return }
+                        CGImageDestinationAddImage(destination, image, nil)
+                        captured = CGImageDestinationFinalize(destination)
+                        frame = window.frame; windowID = window.windowID; width = image.width; height = image.height
+                        done.signal()
+                    }
+                }
+                guard done.wait(timeout:.now() + 12) == .success, captured,
+                      width == Int(frame.width), height == Int(frame.height) else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_capture_or_scale_invalid"]); continue
+                }
+                let helper = Process(); let pipe = Pipe()
+                helper.executableURL = URL(fileURLWithPath:node)
+                helper.arguments = ["\(harness)/.github/cou7-macos/visual-plan.cjs", imageURL.path,
+                                    "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
+                helper.standardOutput = pipe; helper.standardError = FileHandle.nullDevice
+                do { try helper.run(); helper.waitUntilExit() } catch {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_plan_process_failed"]); continue
+                }
+                let planData = pipe.fileHandleForReading.readDataToEndOfFile()
+                let parsedPlan = (try? JSONSerialization.jsonObject(with:planData)) as? [String: Any]
+                guard helper.terminationStatus == 0,
+                      let plan = parsedPlan,
+                      plan["matched"] as? Bool == true, let point = plan["point"] as? [Double], point.count == 2 else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_plan_rejected", "plan":parsedPlan as Any? ?? NSNull()]); continue
+                }
+                let click = CGPoint(x:point[0], y:point[1])
+                let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+                let hits = info.filter { entry in
+                    guard let b = entry[kCGWindowBounds as String] as? [String: Any],
+                          let x = b["X"] as? Double, let y = b["Y"] as? Double,
+                          let w = b["Width"] as? Double, let h = b["Height"] as? Double,
+                          (entry[kCGWindowAlpha as String] as? Double ?? 1) > 0.01 else { return false }
+                    return CGRect(x:x,y:y,width:w,height:h).contains(click)
+                }
+                let topOwned = (hits.first?[kCGWindowOwnerPID as String] as? Int) == Int(target)
+                let topWindowMatches = (hits.first?[kCGWindowNumber as String] as? Int) == Int(windowID)
+                guard let top = hits.first,
+                      topOwned, topWindowMatches,
+                      let current = top[kCGWindowBounds as String] as? [String: Any],
+                      let x = current["X"] as? Double, let y = current["Y"] as? Double,
+                      let w = current["Width"] as? Double, let h = current["Height"] as? Double,
+                      CGRect(x:x,y:y,width:w,height:h) == frame,
+                      DispatchQueue.main.sync(execute:{ NSWorkspace.shared.frontmostApplication?.processIdentifier == target }),
+                      let down = CGEvent(mouseEventSource:nil, mouseType:.leftMouseDown, mouseCursorPosition:click, mouseButton:.left),
+                      let up = CGEvent(mouseEventSource:nil, mouseType:.leftMouseUp, mouseCursorPosition:click, mouseButton:.left) else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_hit_or_geometry_guard_failed",
+                          "topmostOwned":topOwned, "windowIdMatches":topWindowMatches, "frameWidth":frame.width, "frameHeight":frame.height]); continue
+                }
+                down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
+                emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
+                      "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),
+                      "targetWindowTopmost":true, "targetGeometryUnchanged":true])
+                continue
+            }
             if op == "capture" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      request["name"] as? String == "failure" else {
+                      let captureName = request["name"] as? String, ["failure","after"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -131,7 +208,7 @@ func startActorServer(_ target: pid_t) {
                             result = ["ok":false, "reason":"capture_image_failed", "errorCode":e?.code as Any? ?? NSNull()]
                             done.signal(); return
                         }
-                        let url = URL(fileURLWithPath:directory).appendingPathComponent("failure-native.png")
+                        let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
                         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
                             result = ["ok":false, "reason":"capture_destination_failed"]; done.signal(); return
                         }

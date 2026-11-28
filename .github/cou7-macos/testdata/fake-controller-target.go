@@ -30,6 +30,7 @@ func main() {
       available := os.Getenv("COU7_FAKE_SCENARIO") != "missing" && (name == "Work items" || (name == "New work item" && pressed))
       response["ok"] = available; response["enabled"] = available
     }
+    if op == "visual_press" { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     if op == "press" {
       pressed = true; response["gestureCount"] = 1
       if p := os.Getenv("COU7_FAKE_LOG"); p != "" { _ = os.WriteFile(p, []byte("one synthetic navigation"), 0600) }

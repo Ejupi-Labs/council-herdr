@@ -10,6 +10,7 @@ export XDG_DATA_HOME="$root/home/data" XDG_CACHE_HOME="$root/home/cache"
 export HERDR_APP_HOME="$root/home/config/herdr-app" HC_SESSION="cou7-macos-${GITHUB_RUN_ID}"
 export DO_NOT_TRACK=1 HERDR_TELEMETRY=0 PATH="$root/bin:$PATH"
 export COU7_EVIDENCE="$evidence"
+export COU7_HARNESS="$harness"
 unset HC_SOCKET HC_TERMINAL_ID NODE_OPTIONS
 socket_dir=$(mktemp -d /tmp/c7.XXXXXXXX) || exit 1
 chmod 700 "$socket_dir"
@@ -46,6 +47,7 @@ cp "$harness/.github/cou7-macos/refocus-replay.json" "$evidence/offline-refocus-
 cp "$harness/.github/cou7-macos/controller-replay.json" "$evidence/offline-controller-replay.json"
 cp "$harness/.github/cou7-macos/loading-replay.json" "$evidence/offline-loading-replay.json"
 cp "$harness/.github/cou7-macos/observer-replay.json" "$evidence/offline-observer-replay.json"
+cp "$harness/.github/cou7-macos/visual-plan-replay.json" "$evidence/offline-visual-plan-replay.json"
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -75,6 +77,7 @@ tar -xzf "$root/desktop.tar.gz" -C "$root" || fatal desktop_extract_failed
 tar -xzf "$root/core.tar.gz" -C "$root/bin" || fatal core_extract_failed
 ln -s herdr-core "$root/bin/hc"
 app="$root/Herdr.app/Contents/MacOS/Herdr"; hc="$root/bin/hc"; corebinary="$root/bin/herdr-core"; nodebin=$(command -v node)
+export COU7_NODE="$nodebin"
 [ -x "$app" ] && [ -x "$hc" ] || fatal extracted_binary_missing
 say "desktop_binary_arch=$(lipo -archs "$app" 2>/dev/null || printf unknown)"
 say "core_binary_arch=$(lipo -archs "$corebinary" 2>/dev/null || printf unknown)"
