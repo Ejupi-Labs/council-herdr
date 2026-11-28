@@ -115,6 +115,9 @@ else
   input="native_probe_compile_failed"
   grep -i 'error:' "$root/compile_native_probe.err" | head -8 | sed -E 's@/[^ :]+@<path>@g' >> "$facts" || true
 fi
+if run compile_vision_probe 100 swiftc -o "$root/vision-title" "$harness/.github/cou7-macos/vision-title.swift"; then
+  say 'vision_title_compilation=pass'
+else say 'vision_title_compilation=failed'; fi
 if ! run compile_arch_probe 30 clang -Wall -Wextra -o "$root/arch-probe" "$harness/.github/cou7-macos/arch-probe.c"; then
   say 'process_architecture_probe=unavailable'; diagnostic arch_compile_error "$root/compile_arch_probe.err"
 fi

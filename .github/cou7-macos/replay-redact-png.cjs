@@ -11,5 +11,9 @@ for(const top of [315,354]) {
  }
  assert.ok(changed>0);fs.unlinkSync(dest);
 }
+const untouched=path.join(dir,'existing.png');fs.writeFileSync(untouched,'sentinel');
+assert.throws(()=>redact(source,untouched,315));assert.equal(fs.readFileSync(untouched,'utf8'),'sentinel');fs.unlinkSync(untouched);
+const invalid=path.join(dir,'invalid.png');assert.throws(()=>redact(source,invalid,-1));assert.equal(fs.existsSync(invalid),false);
 fs.rmdirSync(dir);
-console.log(JSON.stringify({scope:'offline_real_PNG_roundtrip',bands:[315,354],insideVerified:true,outsideByteExact:true,nativeCaptureIntegration:'not_yet_tested'}));
+console.log(JSON.stringify({scope:'offline_real_PNG_roundtrip',bands:[315,354],insideVerified:true,outsideByteExact:true,
+ existingFilePreserved:true,invalidGeometryNoOutput:true,nativeCaptureIntegration:'not_yet_tested'}));

@@ -113,11 +113,43 @@ func startActorServer(_ target: pid_t) {
     emit(["stage":"actor_observer", "axError":observerError.rawValue, "subscriptions":subscriptions])
     DispatchQueue.global(qos:.userInitiated).async {
         var formYOffset = 0
+        var titleFocusGesture = false, titleTyped = false
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
+            if op == "type_title_fixture" {
+                let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
+                let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXFocusedUIElementAttribute)
+                var owner: pid_t = 0
+                let focused = raw.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+                let ownerError = focused.map { AXUIElementGetPid($0, &owner) } ?? .failure
+                let modifiers = CGEventSource.flagsState(.combinedSessionState).intersection([.maskCommand,.maskControl,.maskAlternate])
+                guard titleFocusGesture, !titleTyped, front, AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+                      error == .success, ownerError == .success, owner == target, modifiers.isEmpty else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_input_guard_failed", "eventCount":0]); continue
+                }
+                var events:[CGEvent] = []
+                for unit in "macOS native checkpoint".utf16 {
+                    guard let down = CGEvent(keyboardEventSource:nil, virtualKey:0, keyDown:true),
+                          let up = CGEvent(keyboardEventSource:nil, virtualKey:0, keyDown:false) else { events = []; break }
+                    let code:[UniChar] = [unit]
+                    code.withUnsafeBufferPointer { buffer in
+                        down.keyboardSetUnicodeString(stringLength:1, unicodeString:buffer.baseAddress!)
+                        up.keyboardSetUnicodeString(stringLength:1, unicodeString:buffer.baseAddress!)
+                    }
+                    down.flags = []; up.flags = []; events.append(down); events.append(up)
+                }
+                guard events.count == "macOS native checkpoint".utf16.count * 2 else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_event_creation_failed", "eventCount":0]); continue
+                }
+                titleTyped = true
+                for event in events { event.post(tap:.cghidEventTap) }
+                emit(["stage":"actor_response", "id":id, "ok":true, "interface":"native_unicode_key_events",
+                      "eventCount":events.count, "fixtureCharacters":events.count / 2, "repeatAllowed":false])
+                continue
+            }
             if op == "focus_info" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXFocusedUIElementAttribute)
@@ -280,6 +312,7 @@ func startActorServer(_ target: pid_t) {
                     formYOffset = Int(local[1]) - 285
                 }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
+                titleFocusGesture = control == "Title field"
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "control":control,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),

@@ -104,12 +104,22 @@ try {
   const titleClick = await request('visual_press', 'Title field');
   if (!titleClick.ok || titleClick.gestureCount !== 1) throw new Error('title_field_focus_gesture_unconfirmed');
   const focused = await request('focus_info');
+  if (!focused.ok) throw new Error('title_focus_ownership_unconfirmed');
+  const typed = await request('type_title_fixture');
+  if (!typed.ok || typed.fixtureCharacters !== 23) throw new Error('title_fixture_input_unconfirmed');
   const formCapture = await request('capture', 'form');
   if (!formCapture.ok) throw new Error('form_capture_failed');
+  let titleExact = false;
+  try {
+    const vision = process.env.COU7_VISION ?? `${process.env.COU7_ROOT}/vision-title`;
+    const output = await exec(vision, [`${evidence}/form-native.png`, String(titleClick.local[1] - 385)], {timeout:20000});
+    titleExact = JSON.parse(output.stdout).titleExact === true;
+  } catch {}
+  log({ stage:'title_visible_readback', interface:'Vision_owned_window_crop', titleExact });
   log({ stage:'form_postcondition', interface:'native_AX_readonly', saveControlObserved:form.ok === true,
     focusObserved:focused.ok === true, focusedRole:focused.role ?? null });
-  ui = 'form_navigation_and_title_focus_sent';
-  first = 'form_input_readback_requires_verification';
+  ui = titleExact ? 'synthetic_title_verified' : 'synthetic_title_input_unverified';
+  first = titleExact ? 'criteria_and_role_not_entered' : 'title_visible_readback_absent';
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
   ui = 'incomplete_before_work_item_mutation';

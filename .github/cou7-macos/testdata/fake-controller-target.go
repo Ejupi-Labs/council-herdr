@@ -11,6 +11,10 @@ import (
 
 func output(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
 func main() {
+  if strings.Contains(strings.ToLower(filepath.Base(os.Args[0])), "fakevision") {
+    if os.Getenv("COU7_FAKE_SCENARIO") == "ocr_missing" { fmt.Println(`{"titleExact":false}`); os.Exit(1) }
+    fmt.Println(`{"titleExact":true}`); return
+  }
   if strings.Contains(strings.ToLower(filepath.Base(os.Args[0])), "fakeapp") {
     if len(os.Args) > 1 && os.Args[1] == "status" { fmt.Println(`{"overlays":["council"]}`); return }
     if len(os.Args) > 2 && os.Args[2] == "space.new" { fmt.Println(`{"terminal":"t2"}`); return }
@@ -31,9 +35,10 @@ func main() {
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
-      if name == "Title field" && os.Getenv("COU7_FAKE_SCENARIO") != "missing" { response["gestureCount"] = 1 } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
+      if name == "Title field" && os.Getenv("COU7_FAKE_SCENARIO") != "missing" { response["gestureCount"] = 1; response["local"] = []int{500,424} } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
     if op == "focus_info" { response["role"] = "AXTextField" }
+    if op == "type_title_fixture" { response["fixtureCharacters"] = 23 }
     if op == "press" {
       pressed = true; response["gestureCount"] = 1
       if p := os.Getenv("COU7_FAKE_LOG"); p != "" { _ = os.WriteFile(p, []byte("one synthetic navigation"), 0600) }
