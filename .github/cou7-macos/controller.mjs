@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { evaluate } = require('./ui-gate.cjs');
@@ -81,11 +82,29 @@ try {
   if (!click.ok || click.gestureCount !== 1) throw new Error(click.reason === 'visual_plan_rejected' ? 'visual_plan_rejected' : 'work_items_navigation_unconfirmed');
   const post = await request('wait', 'New work item', 'AXButton');
   log({ stage:'work_items_postcondition', interface:'native_AX_readonly', observed:post.ok === true, enabled:post.enabled === true });
-  try { await request('capture', 'after'); } catch { log({ stage:'native_after_capture', ok:false }); }
-  if (!post.ok) throw new Error('work_items_postcondition_absent');
+  const after = await request('capture', 'after');
+  if (!after.ok) throw new Error('native_after_capture_failed');
   await appCommand('work_items_shot', ['shot', `${evidence}/work-items-internal.png`]);
-  ui = 'work_items_list_observed';
-  first = 'native_work_item_creation_harness_required';
+  let formClick;
+  if (post.ok && post.enabled) {
+    formClick = await request('press', 'New work item', 'AXButton');
+  } else {
+    let plan;
+    try {
+      const result = await exec(process.execPath, [fileURLToPath(new URL('./visual-form-plan.cjs',import.meta.url)), `${evidence}/after-native.png`, fileURLToPath(new URL('.',import.meta.url)), '0', '0'], {timeout:10000});
+      plan = JSON.parse(result.stdout);
+    } catch { throw new Error('work_items_visual_postcondition_absent'); }
+    log({ stage:'work_items_visual_postcondition', interface:'ScreenCaptureKit_and_visual_plan', matched:plan.matched, scores:plan.scores });
+    if (!plan.matched) throw new Error('work_items_visual_postcondition_absent');
+    formClick = await request('visual_press', 'New work item');
+  }
+  if (!formClick.ok || formClick.gestureCount !== 1) throw new Error('new_work_item_navigation_unconfirmed');
+  const form = await request('wait', 'Save work item', 'AXButton');
+  const formCapture = await request('capture', 'form');
+  if (!formCapture.ok) throw new Error('form_capture_failed');
+  log({ stage:'form_postcondition', interface:'native_AX_readonly', saveControlObserved:form.ok === true });
+  ui = 'form_navigation_sent';
+  first = 'form_requires_visual_verification';
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
   ui = 'incomplete_before_work_item_mutation';

@@ -59,4 +59,4 @@ function main(argv) {
   return result.matched ? 0 : 1;
 }
 if(require.main===module) { try{process.exitCode=main(process.argv.slice(2));}catch(e){console.log(JSON.stringify({matched:false,reason:e.message,point:null}));process.exitCode=1;} }
-module.exports={png,plan};
+module.exports={png,plan,score};

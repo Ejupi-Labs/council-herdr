@@ -103,7 +103,8 @@ func startActorServer(_ target: pid_t) {
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard request["name"] as? String == "Work items", AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+                guard let control = request["name"] as? String, ["Work items","New work item"].contains(control),
+                      AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
                       let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
@@ -112,7 +113,8 @@ func startActorServer(_ target: pid_t) {
                 }
                 let done = DispatchSemaphore(value:0)
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
-                let imageURL = URL(fileURLWithPath:directory).appendingPathComponent("visual-before-native.png")
+                let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
+                let imageURL = URL(fileURLWithPath:directory).appendingPathComponent(imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
                     guard let content, error == nil else { done.signal(); return }
                     let windows = content.windows.filter { $0.owningApplication?.processID == target && $0.frame.width > 100 && $0.frame.height > 100 }
@@ -136,7 +138,8 @@ func startActorServer(_ target: pid_t) {
                 }
                 let helper = Process(); let pipe = Pipe()
                 helper.executableURL = URL(fileURLWithPath:node)
-                helper.arguments = ["\(harness)/.github/cou7-macos/visual-plan.cjs", imageURL.path,
+                let planScript = control == "Work items" ? "visual-plan.cjs" : "visual-form-plan.cjs"
+                helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
                 helper.standardOutput = pipe; helper.standardError = FileHandle.nullDevice
                 do { try helper.run(); helper.waitUntilExit() } catch {
@@ -196,8 +199,11 @@ func startActorServer(_ target: pid_t) {
                           "secondAxHitMatchesTarget":secondPid == target,
                           "frame":["x":frame.minX,"y":frame.minY,"width":frame.width,"height":frame.height], "point":point]); continue
                 }
+                down.setIntegerValueField(.mouseEventClickState, value:1)
+                up.setIntegerValueField(.mouseEventClickState, value:1)
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
+                      "control":control,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),
                       "systemAXHitMatchesTargetTwice":true, "rawWindowListTargetRank":targetRank as Any? ?? NSNull(), "targetGeometryUnchanged":true])
                 continue
@@ -206,7 +212,7 @@ func startActorServer(_ target: pid_t) {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      let captureName = request["name"] as? String, ["failure","after"].contains(captureName) else {
+                      let captureName = request["name"] as? String, ["failure","after","form"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -247,7 +253,7 @@ func startActorServer(_ target: pid_t) {
                 emit(result); continue
             }
             guard ["lookup", "wait", "press"].contains(op), let name = request["name"] as? String,
-                  ["Work items", "New work item"].contains(name),
+                  ["Work items", "New work item", "Save work item"].contains(name),
                   let expectedRole = request["role"] as? String,
                   ["AXRadioButton", "AXButton"].contains(expectedRole) else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"unsupported_request"]); continue
