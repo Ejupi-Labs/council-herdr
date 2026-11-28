@@ -479,12 +479,16 @@ func startActorServer(_ target: pid_t) {
                             helper.executableURL = URL(fileURLWithPath:node)
                             let delegateView = ["delegate","actor"].contains(captureName)
                             let redactionTop = captureName == "detail" ? 530 : delegateView ? 244 : 315 + formYOffset
-                            let redactionRight = delegateView ? 345 : 900
-                            helper.arguments = ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(redactionTop), String(redactionRight)]
-                            helper.standardOutput = FileHandle.nullDevice; helper.standardError = FileHandle.nullDevice
+                            helper.arguments = delegateView ? ["\(harness)/.github/cou7-macos/redact-delegate.cjs", scratch.path, url.path, "\(harness)/.github/cou7-macos"] :
+                                ["\(harness)/.github/cou7-macos/redact-png.cjs", scratch.path, url.path, String(redactionTop), "900"]
+                            let output = Pipe()
+                            helper.standardOutput = output; helper.standardError = FileHandle.nullDevice
                             do {
                                 try helper.run(); helper.waitUntilExit()
-                                guard helper.terminationStatus == 0 else { throw NSError(domain:"cou7_redaction", code:1) }
+                                let data=output.fileHandleForReading.readDataToEndOfFile()
+                                guard helper.terminationStatus == 0,
+                                      let report=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
+                                      report["verified"] as? Bool == true, let redactionRight=report["right"] as? Int else { throw NSError(domain:"cou7_redaction", code:1) }
                                 result = ["ok":true, "interface":"ScreenCaptureKit_owned_window", "width":image.width, "height":image.height,
                                           "redactedBand":true, "redactedPathBand":captureName != "failure",
                                           "syntheticPathMayRemain":captureName == "failure", "redactionTop":redactionTop,"redactionRight":redactionRight]

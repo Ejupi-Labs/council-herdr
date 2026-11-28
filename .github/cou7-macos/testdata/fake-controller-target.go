@@ -48,6 +48,7 @@ func main() {
       response["ok"] = available; response["enabled"] = available
     }
     if op == "visual_press" {
+      if name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_reply_lost" { os.Exit(0) }
       allowed := name == "Title field" || name == "Criteria field" || name == "Select role" || name == "Save work item" || name == "Actor field"
       if allowed && os.Getenv("COU7_FAKE_SCENARIO") != "missing" && !(name == "Save work item" && os.Getenv("COU7_FAKE_SCENARIO") == "save_rejected") { response["gestureCount"] = 1; response["control"] = name; response["local"] = []int{500,385}; if name == "Save work item" { saved = true } } else { response["ok"] = false; response["reason"] = "visual_plan_rejected" }
     }
