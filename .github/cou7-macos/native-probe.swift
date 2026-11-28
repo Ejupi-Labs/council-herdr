@@ -113,23 +113,26 @@ func startActorServer(_ target: pid_t) {
     emit(["stage":"actor_observer", "axError":observerError.rawValue, "subscriptions":subscriptions])
     DispatchQueue.global(qos:.userInitiated).async {
         var formYOffset = 0
-        var titleFocusGesture = false, titleTyped = false
-        var titlePoint: CGPoint?
+        var focusControl: String?, typedFields = Set<String>()
+        var fieldPoint: CGPoint?
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
                   let request = (try? JSONSerialization.jsonObject(with:data)) as? [String: Any],
                   let id = request["id"] as? Int, let op = request["op"] as? String else { continue }
             if op == "quit" { emit(["stage":"actor_response", "id":id, "ok":true]); exit(0) }
-            if op == "type_title_fixture" {
+            if ["type_title_fixture", "type_criteria_fixture"].contains(op) {
+                let isTitle = op == "type_title_fixture"
+                let control = isTitle ? "Title field" : "Criteria field"
+                let fixture = isTitle ? "macOS native checkpoint" : "Name the first heading.\nGive a concrete next action."
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 let (error, raw) = axValue(AXUIElementCreateApplication(target), kAXFocusedUIElementAttribute)
                 var owner: pid_t = 0
                 let focused = raw.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
                 let ownerError = focused.map { AXUIElementGetPid($0, &owner) } ?? .failure
                 let modifiers = CGEventSource.flagsState(.combinedSessionState).intersection([.maskCommand,.maskControl,.maskAlternate])
-                guard titleFocusGesture, !titleTyped, front, AXIsProcessTrusted(), CGPreflightPostEventAccess(),
-                      error == .success, ownerError == .success, owner == target, modifiers.isEmpty, let titlePoint else {
-                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_input_guard_failed", "eventCount":0]); continue
+                guard focusControl == control, !typedFields.contains(control), front, AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+                      error == .success, ownerError == .success, owner == target, modifiers.isEmpty, let fieldPoint else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_input_guard_failed", "eventCount":0]); continue
                 }
                 let windows = (axValue(AXUIElementCreateApplication(target), kAXWindowsAttribute).1 as? [AXUIElement]) ?? []
                 var queue = windows, matches:[AXUIElement] = [], visited = 0
@@ -137,15 +140,15 @@ func startActorServer(_ target: pid_t) {
                     let element=queue.removeFirst(); visited += 1
                     if axValue(element,kAXRoleAttribute).1 as? String == "AXTextField", let r = axRect(element),
                        let x=r["x"], let y=r["y"], let w=r["width"], let h=r["height"],
-                       CGRect(x:x,y:y,width:w,height:h).contains(titlePoint) { matches.append(element) }
+                       CGRect(x:x,y:y,width:w,height:h).contains(fieldPoint) { matches.append(element) }
                     if let children = axValue(element,kAXChildrenAttribute).1 as? [AXUIElement] { queue.append(contentsOf:children) }
                 }
                 guard queue.isEmpty, matches.count == 1 else {
-                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_field_nonunique", "eventCount":0, "matches":matches.count]); continue
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_nonunique", "eventCount":0, "matches":matches.count]); continue
                 }
                 var fieldOwner:pid_t = 0
                 guard AXUIElementGetPid(matches[0], &fieldOwner) == .success, fieldOwner == target else {
-                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_field_pid_mismatch", "eventCount":0]); continue
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_pid_mismatch", "eventCount":0]); continue
                 }
                 var discarded = 0
                 while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
@@ -154,24 +157,27 @@ func startActorServer(_ target: pid_t) {
                     subscription = AXObserverAddNotification(observer,matches[0],kAXValueChangedNotification as CFString,Unmanaged.passUnretained(signals).toOpaque())
                 }
                 var events:[CGEvent] = []
-                for unit in "macOS native checkpoint".utf16 {
-                    guard let down = CGEvent(keyboardEventSource:nil, virtualKey:0, keyDown:true),
-                          let up = CGEvent(keyboardEventSource:nil, virtualKey:0, keyDown:false) else { events = []; break }
-                    let code:[UniChar] = [unit]
-                    code.withUnsafeBufferPointer { buffer in
-                        down.keyboardSetUnicodeString(stringLength:1, unicodeString:buffer.baseAddress!)
-                        up.keyboardSetUnicodeString(stringLength:1, unicodeString:buffer.baseAddress!)
+                for unit in fixture.utf16 {
+                    let key:CGKeyCode = unit == 10 ? 36 : 0
+                    guard let down = CGEvent(keyboardEventSource:nil, virtualKey:key, keyDown:true),
+                          let up = CGEvent(keyboardEventSource:nil, virtualKey:key, keyDown:false) else { events = []; break }
+                    if unit != 10 {
+                        let code:[UniChar] = [unit]
+                        code.withUnsafeBufferPointer { buffer in
+                            down.keyboardSetUnicodeString(stringLength:1, unicodeString:buffer.baseAddress!)
+                            up.keyboardSetUnicodeString(stringLength:1, unicodeString:buffer.baseAddress!)
+                        }
                     }
                     down.flags = []; up.flags = []; events.append(down); events.append(up)
                 }
-                guard events.count == "macOS native checkpoint".utf16.count * 2 else {
-                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"title_event_creation_failed", "eventCount":0]); continue
+                guard events.count == fixture.utf16.count * 2 else {
+                    emit(["stage":"actor_response", "id":id, "ok":false, "reason":"field_event_creation_failed", "eventCount":0]); continue
                 }
-                titleTyped = true
+                typedFields.insert(control)
                 for event in events { event.post(tap:.cghidEventTap) }
                 let notification = signals.semaphore.wait(timeout:.now() + 3)
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"native_unicode_key_events",
-                      "eventCount":events.count, "fixtureCharacters":events.count / 2, "repeatAllowed":false,
+                      "control":control, "eventCount":events.count, "fixtureCharacters":events.count / 2, "repeatAllowed":false,
                       "notificationSubscription":subscription.rawValue, "notificationObserved":notification == .success,
                       "priorSignalsDiscarded":discarded, "boundedWaitSeconds":3])
                 continue
@@ -234,7 +240,7 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard let control = request["name"] as? String, ["Work items","New work item","Title field"].contains(control),
+                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role"].contains(control),
                       AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
@@ -245,8 +251,9 @@ func startActorServer(_ target: pid_t) {
                 let done = DispatchSemaphore(value:0)
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
                 let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
-                let imageDir = control == "Title field" ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
-                let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(control == "Title field" ? "input-before-private.png" : imageName)
+                let inputControl = ["Title field","Criteria field","Select role"].contains(control)
+                let imageDir = inputControl ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
+                let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(inputControl ? "input-before-private.png" : imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
                     guard let content, error == nil else { done.signal(); return }
                     let windows = content.windows.filter { $0.owningApplication?.processID == target && $0.frame.width > 100 && $0.frame.height > 100 }
@@ -273,7 +280,7 @@ func startActorServer(_ target: pid_t) {
                 let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
-                if control == "Title field" { helper.arguments?.append(control) }
+                if inputControl { helper.arguments?.append(control) }
                 helper.standardOutput = pipe; helper.standardError = FileHandle.nullDevice
                 do { try helper.run(); helper.waitUntilExit() } catch {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"visual_plan_process_failed"]); continue
@@ -337,9 +344,14 @@ func startActorServer(_ target: pid_t) {
                 if control == "New work item", let local = plan["local"] as? [Double], local.count == 2 {
                     formYOffset = Int(local[1]) - 285
                 }
+                if control == "Select role" {
+                    var discarded = 0
+                    while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
+                }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
-                titleFocusGesture = control == "Title field"
-                titlePoint = titleFocusGesture ? click : nil
+                if control == "Select role" { _ = signals.semaphore.wait(timeout:.now() + 3) }
+                focusControl = ["Title field","Criteria field"].contains(control) ? control : nil
+                fieldPoint = focusControl == nil ? nil : click
                 emit(["stage":"actor_response", "id":id, "ok":true, "interface":"ScreenCaptureKit_guarded_CGEvent", "gestureCount":1,
                       "control":control,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),
@@ -350,7 +362,7 @@ func startActorServer(_ target: pid_t) {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
                 guard CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
-                      let captureName = request["name"] as? String, ["failure","after","form"].contains(captureName) else {
+                      let captureName = request["name"] as? String, ["failure","after","title","form","role"].contains(captureName) else {
                     emit(["stage":"actor_response", "id":id, "ok":false, "reason":"capture_permission_or_focus_missing"]); continue
                 }
                 let done = DispatchSemaphore(value:0)
@@ -377,7 +389,7 @@ func startActorServer(_ target: pid_t) {
                             done.signal(); return
                         }
                         let url = URL(fileURLWithPath:directory).appendingPathComponent("\(captureName)-native.png")
-                        if captureName == "form" || captureName == "failure" {
+                        if ["title","form","role","failure"].contains(captureName) {
                             guard let root = ProcessInfo.processInfo.environment["COU7_ROOT"],
                                   let harness = ProcessInfo.processInfo.environment["COU7_HARNESS"],
                                   let node = ProcessInfo.processInfo.environment["COU7_NODE"] else {

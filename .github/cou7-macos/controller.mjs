@@ -109,18 +109,38 @@ try {
   if (!existsSync(vision)) throw new Error('vision_probe_unavailable');
   const typed = await request('type_title_fixture');
   if (!typed.ok || typed.fixtureCharacters !== 23) throw new Error('title_fixture_input_unconfirmed');
-  const formCapture = await request('capture', 'form');
+  const formCapture = await request('capture', 'title');
   if (!formCapture.ok) throw new Error('form_capture_failed');
   let titleExact = false;
   try {
-    const output = await exec(vision, [`${evidence}/form-native.png`, String(titleClick.local[1] - 385)], {timeout:20000});
+    const output = await exec(vision, [`${evidence}/title-native.png`, String(titleClick.local[1] - 385)], {timeout:20000});
     titleExact = JSON.parse(output.stdout).titleExact === true;
   } catch {}
   log({ stage:'title_visible_readback', interface:'Vision_owned_window_crop', titleExact });
   log({ stage:'form_postcondition', interface:'native_AX_readonly', saveControlObserved:form.ok === true,
     focusObserved:focused.ok === true, focusedRole:focused.role ?? null });
-  ui = titleExact ? 'synthetic_title_verified' : 'synthetic_title_input_unverified';
-  first = titleExact ? 'criteria_and_role_not_entered' : 'title_visible_readback_absent';
+  if (!titleExact) throw new Error('title_visible_readback_absent');
+  const criteriaClick = await request('visual_press', 'Criteria field');
+  if (!criteriaClick.ok || criteriaClick.gestureCount !== 1) throw new Error('criteria_field_focus_gesture_unconfirmed');
+  const criteriaFocus = await request('focus_info');
+  if (!criteriaFocus.ok) throw new Error('criteria_focus_ownership_unconfirmed');
+  const criteriaTyped = await request('type_criteria_fixture');
+  if (!criteriaTyped.ok || criteriaTyped.fixtureCharacters !== 52) throw new Error('criteria_fixture_input_unconfirmed');
+  if (!(await request('capture', 'form')).ok) throw new Error('criteria_capture_failed');
+  let bothExact = false;
+  try {
+    const output = await exec(vision, [`${evidence}/form-native.png`, String(titleClick.local[1] - 385), 'both'], {timeout:20000});
+    const recognized = JSON.parse(output.stdout);
+    bothExact = recognized.titleExact === true && recognized.criteriaExact === true;
+  } catch {}
+  log({ stage:'criteria_visible_readback', interface:'Vision_owned_window_crop', titleAndCriteriaExact:bothExact });
+  if (!bothExact) throw new Error('criteria_visible_readback_absent');
+  const roleClick = await request('visual_press', 'Select role');
+  if (!roleClick.ok || roleClick.gestureCount !== 1) throw new Error('role_selection_gesture_unconfirmed');
+  await request('inspect_form');
+  if (!(await request('capture', 'role')).ok) throw new Error('role_capture_failed');
+  ui = 'synthetic_fields_verified_role_selection_sent';
+  first = 'role_selection_requires_visual_verification';
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
   ui = 'incomplete_before_work_item_mutation';
