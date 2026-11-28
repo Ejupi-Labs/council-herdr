@@ -163,7 +163,7 @@ func startActorServer(_ target: pid_t) {
         var formYOffset = 0
         var focusControl: String?, typedFields = Set<String>()
         var fieldPoint: CGPoint?
-        var saveGestureSent = false
+        var saveGestureSent = false, confirmGestureSent = false
         var cachedFields:[(AXUIElement,[String:Double])] = []
         while let line = readLine() {
             guard let data = line.data(using:.utf8),
@@ -365,8 +365,9 @@ func startActorServer(_ target: pid_t) {
             }
             if op == "visual_press" {
                 let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
-                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role","Save work item","Actor field"].contains(control),
+                guard let control = request["name"] as? String, ["Work items","New work item","Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control),
                       control != "Save work item" || !saveGestureSent,
+                      control != "Confirm delegation" || (!confirmGestureSent && typedFields.contains("Actor field")),
                       AXIsProcessTrusted(), CGPreflightPostEventAccess(),
                       CGPreflightScreenCaptureAccess(), front,
                       let directory = ProcessInfo.processInfo.environment["COU7_EVIDENCE"],
@@ -377,7 +378,7 @@ func startActorServer(_ target: pid_t) {
                 let done = DispatchSemaphore(value:0)
                 var captured = false, frame = CGRect.zero, windowID: CGWindowID = 0, width = 0, height = 0
                 let imageName = control == "Work items" ? "visual-before-native.png" : "visual-form-before-native.png"
-                let inputControl = ["Title field","Criteria field","Select role","Save work item","Actor field"].contains(control)
+                let inputControl = ["Title field","Criteria field","Select role","Save work item","Actor field","Confirm delegation"].contains(control)
                 let imageDir = inputControl ? (ProcessInfo.processInfo.environment["COU7_ROOT"] ?? directory) : directory
                 let imageURL = URL(fileURLWithPath:imageDir).appendingPathComponent(inputControl ? "input-before-private.png" : imageName)
                 SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly:true) { content, error in
@@ -403,10 +404,11 @@ func startActorServer(_ target: pid_t) {
                 }
                 let helper = Process(); let pipe = Pipe()
                 helper.executableURL = URL(fileURLWithPath:node)
-                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : control == "Actor field" ? "visual-delegate-plan.cjs" : "visual-input-plan.cjs"
+                let planScript = control == "Work items" ? "visual-plan.cjs" : control == "New work item" ? "visual-form-plan.cjs" : control == "Save work item" ? "visual-save-plan.cjs" : control == "Confirm delegation" ? "visual-confirm-plan.cjs" : control == "Actor field" ? "visual-delegate-plan.cjs" : "visual-input-plan.cjs"
                 helper.arguments = ["\(harness)/.github/cou7-macos/\(planScript)", imageURL.path,
                                     "\(harness)/.github/cou7-macos", String(Double(frame.minX)), String(Double(frame.minY))]
                 if control == "Save work item" { helper.arguments?.append("\(directory)/form-native.png") }
+                else if control == "Confirm delegation" { helper.arguments?.append("\(directory)/actor-native.png") }
                 else if inputControl { helper.arguments?.append(control) }
                 helper.standardOutput = pipe; helper.standardError = FileHandle.nullDevice
                 do { try helper.run(); helper.waitUntilExit() } catch {
@@ -479,6 +481,7 @@ func startActorServer(_ target: pid_t) {
                     while discarded < 128 && signals.semaphore.wait(timeout:.now()) == .success { discarded += 1 }
                 }
                 if control == "Save work item" { saveGestureSent = true }
+                if control == "Confirm delegation" { confirmGestureSent = true }
                 down.post(tap:.cghidEventTap); up.post(tap:.cghidEventTap)
                 let focusNotification = inputControl ? signals.semaphore.wait(timeout:.now() + 3) == .success : false
                 focusControl = ["Title field","Criteria field","Actor field"].contains(control) ? control : nil
@@ -487,6 +490,7 @@ func startActorServer(_ target: pid_t) {
                       "control":control,
                       "local":plan["local"] as Any? ?? NSNull(), "origin":plan["origin"] as Any? ?? NSNull(), "scores":plan["scores"] as Any? ?? NSNull(),
                       "textStability":plan["textStability"] as Any? ?? NSNull(),
+                      "actorStability":plan["actorStability"] as Any? ?? NSNull(),
                       "systemAXHitMatchesTargetTwice":true, "rawWindowListTargetRank":targetRank as Any? ?? NSNull(),
                       "focusNotificationObserved":focusNotification, "targetGeometryUnchanged":true])
                 continue
@@ -575,6 +579,9 @@ func startActorServer(_ target: pid_t) {
                   let expectedRole = request["role"] as? String,
                   ["AXRadioButton", "AXButton"].contains(expectedRole) else {
                 emit(["stage":"actor_response", "id":id, "ok":false, "reason":"unsupported_request"]); continue
+            }
+            if op == "press" && ["Save work item","Confirm delegation"].contains(name) {
+                emit(["stage":"actor_response", "id":id, "ok":false, "reason":"mutation_requires_visual_guard"]); continue
             }
             let front = DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == target }
             guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), front else {

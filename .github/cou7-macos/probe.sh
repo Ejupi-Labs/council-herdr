@@ -12,12 +12,12 @@ export HERDR_APP_HOME="$root/home/config/herdr-app" HC_SESSION="cou7-macos-${GIT
 export DO_NOT_TRACK=1 HERDR_TELEMETRY=0 PATH="$root/bin:$PATH"
 export COU7_EVIDENCE="$evidence"
 export COU7_HARNESS="$harness"
-unset HC_SOCKET HC_TERMINAL_ID NODE_OPTIONS
+unset HC_SOCKET HC_TERMINAL_ID NODE_OPTIONS COU7_OBSERVER COU7_VISION COU7_FAKE_SCENARIO COU7_FAKE_EVIDENCE COU7_FAKE_ROLE_FRAME COU7_FAKE_UNSELECTED_FRAME COU7_FAKE_DELEGATE_FRAME COU7_FAKE_ACTOR_FRAME COU7_FAKE_COLLECTOR COU7_FAKE_CONFIRM_MARKER
 socket_dir=$(mktemp -d /tmp/c7.XXXXXXXX) || exit 1
 chmod 700 "$socket_dir"
 export HC_SOCKET="$socket_dir/c.sock"
 facts="$evidence/facts.txt"
-input='not_run'; ui='not_run'; core='not_run'; cli='not_run'; package='not_run'; first='none'; app_pid=''; mutations='not_run'
+input='not_run'; ui='not_run'; core='not_run'; cli='not_run'; package='not_run'; first='none'; app_pid=''; mutations='not_run'; delegations='not_run'
 say() { printf '%s\n' "$*" | tee -a "$facts"; }
 run() {
   label="$1"; limit="$2"; shift 2
@@ -77,7 +77,9 @@ cp "$harness/.github/cou7-macos/delegate-shift-replay.json" "$evidence/offline-d
 cp "$harness/.github/cou7-macos/redact-delegate-replay.json" "$evidence/offline-redact-delegate-replay.json"
 cp "$harness/.github/cou7-macos/collector-client-replay.json" "$evidence/offline-collector-client-replay.json"
 cp "$harness/.github/cou7-macos/field-fallback-replay.json" "$evidence/offline-field-fallback-replay.json"
+cp "$harness/.github/cou7-macos/confirm-plan-replay.json" "$evidence/offline-confirm-plan-replay.json"
 say 'harness_project_path=physical_temporary_root'
+say 'harness_test_overrides=unset'
 say "harness_sha=$GITHUB_SHA"
 say "council_sha=$(git -C "$council" rev-parse HEAD)"
 say "council_tree=$(git -C "$council" rev-parse 'HEAD^{tree}')"
@@ -107,7 +109,7 @@ tar -xzf "$root/desktop.tar.gz" -C "$root" || fatal desktop_extract_failed
 tar -xzf "$root/core.tar.gz" -C "$root/bin" || fatal core_extract_failed
 ln -s herdr-core "$root/bin/hc"
 app="$root/Herdr.app/Contents/MacOS/Herdr"; hc="$root/bin/hc"; corebinary="$root/bin/herdr-core"; nodebin=$(command -v node)
-export COU7_NODE="$nodebin"
+export COU7_NODE="$nodebin" COU7_HC="$hc" COU7_ARCH="$root/arch-probe"
 [ -x "$app" ] && [ -x "$hc" ] || fatal extracted_binary_missing
 say "desktop_binary_arch=$(lipo -archs "$app" 2>/dev/null || printf unknown)"
 say "core_binary_arch=$(lipo -archs "$corebinary" 2>/dev/null || printf unknown)"
@@ -233,13 +235,14 @@ PY
 fi
 
 if [ "$input" = pass ] && kill -0 "$app_pid" 2>/dev/null && [ -x "$root/native-probe" ]; then
-  if ! run persistent_controller 150 "$nodebin" "$harness/.github/cou7-macos/controller.mjs" "$root/native-probe" "$app" "$app_pid" "$root/project" "$evidence" "$root/desktop_window_inspection.out"; then
+  if ! run persistent_controller 300 "$nodebin" "$harness/.github/cou7-macos/controller.mjs" "$root/native-probe" "$app" "$app_pid" "$root/project" "$evidence" "$root/desktop_window_inspection.out"; then
     diagnostic persistent_controller_error "$root/persistent_controller.err"
   fi
   cat "$root/persistent_controller.out" >> "$facts" 2>/dev/null || true
   ui=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.ui||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
   first=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse);console.log(a.find(x=>x.stage==="controller_summary")?.firstFailure||"controller_incomplete")}catch{console.log("controller_incomplete")}' "$root/persistent_controller.out")
   mutations=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse),x=a.find(x=>x.stage==="controller_summary");console.log(x?.workItemMutations===null?"unknown":Number.isInteger(x?.workItemMutations)?x.workItemMutations:"unknown")}catch{console.log("unknown")}' "$root/persistent_controller.out")
+  delegations=$(node -e 'const fs=require("fs");try{const a=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse),x=a.find(x=>x.stage==="controller_summary");console.log(x?.delegationGestures===null?"unknown":Number.isInteger(x?.delegationGestures)?x.delegationGestures:"unknown")}catch{console.log("unknown")}' "$root/persistent_controller.out")
   run post_actor_AX_inspection 20 "$root/native-probe" inspect "$app_pid" || true
   cat "$root/post_actor_AX_inspection.out" >> "$facts" 2>/dev/null || true
 elif [ "$input" = pass ]; then
@@ -250,6 +253,7 @@ else
   first="$input"
 fi
 say "work_item_ui_gestures_observed=$mutations"
+say "delegation_ui_gestures_observed=$delegations"
 say 'cli_fallback=not_run'
 say 'cleanup=only_finished_owned_probe_removed_remaining_isolated_processes_to_runner_teardown'
 if [ -n "$app_pid" ] && kill -0 "$app_pid" 2>/dev/null; then kill "$app_pid" 2>/dev/null || true; fi

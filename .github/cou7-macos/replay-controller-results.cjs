@@ -2,12 +2,15 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const load = path => fs.readFileSync(path, 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(JSON.parse);
 const positive = load(process.argv[2]), negative = load(process.argv[3]), ocrMissing = load(process.argv[4]), criteriaMissing = load(process.argv[5]),
- roleUnselected = load(process.argv[6]), saveRejected = load(process.argv[7]), uncertain = load(process.argv[8]), detailMissing = load(process.argv[9]), actorMissing = load(process.argv[10]), replyLost = load(process.argv[11]);
+ roleUnselected = load(process.argv[6]), saveRejected = load(process.argv[7]), uncertain = load(process.argv[8]), detailMissing = load(process.argv[9]), actorMissing = load(process.argv[10]), replyLost = load(process.argv[11]),
+ confirmRejected = load(process.argv[12]), confirmLost = load(process.argv[13]), deliveryUncertain = load(process.argv[14]), noCollector = load(process.argv[15]);
 const p = positive.find(x => x.stage === 'controller_summary');
 const n = negative.find(x => x.stage === 'controller_summary');
-assert.equal(p.ui, 'work_item_created_actor_verified');
+assert.equal(p.ui, 'delegation_result_verified');
 assert.equal(p.workItemMutations, 1);
-assert.equal(positive.filter(x => x.stage === 'actor_response' && x.gestureCount === 1).length, 8);
+assert.equal(p.delegationAttempts,1);assert.equal(p.delegationGestures,1);
+assert.equal(positive.filter(x => x.stage === 'actor_response' && x.gestureCount === 1).length, 9);
+assert.equal(positive.find(x=>x.stage==='delegation_delivery_verdict').pass,true);
 assert.equal(n.firstFailure, 'visual_plan_rejected');
 assert.equal(n.workItemMutations, 0);
 assert.equal(negative.filter(x => x.stage === 'actor_response' && x.gestureCount === 1).length, 0);
@@ -29,7 +32,15 @@ assert.equal(replyLost.find(x=>x.stage==='created_readback').nativeGestureUnknow
 assert.equal(replyLost.find(x=>x.stage==='controller_summary').workItemMutations,null);
 assert.equal(replyLost.find(x=>x.stage==='controller_summary').workItemMutationAttempts,1);
 assert.equal(replyLost.filter(x=>x.stage==='actor_response'&&x.name==='Confirm delegation'&&x.gestureCount===1).length,0);
+assert.equal(confirmRejected.find(x=>x.stage==='controller_summary').delegationAttempts,1);
+assert.equal(confirmRejected.find(x=>x.stage==='controller_summary').delegationGestures,0);
+assert.equal(confirmLost.find(x=>x.stage==='controller_summary').delegationAttempts,1);
+assert.equal(confirmLost.find(x=>x.stage==='controller_summary').delegationGestures,null);
+assert.equal(confirmLost.find(x=>x.stage==='controller_summary').ui,'delegation_result_gesture_unconfirmed');
+assert.equal(deliveryUncertain.find(x=>x.stage==='controller_summary').ui,'delegation_outcome_unconfirmed');
+assert.equal(deliveryUncertain.filter(x=>x.stage==='actor_response'&&x.control==='Confirm delegation'&&x.gestureCount===1).length,1);
+assert.equal(noCollector.find(x=>x.stage==='controller_summary').delegationAttempts,0);
 console.log(JSON.stringify({ sourceRun:'https://github.com/Ejupi-Labs/council-herdr/actions/runs/46189212287',
   observed:'focus_cycle_lost_AX_tree', test:'synthetic_subprocesses_only',
-  positive:'one_simulated_save_and_actor_readback', negative:'unselected_or_missing_actor_never_confirmed', nativeSave:false,
+  positive:'one_simulated_save_and_confirmation', negative:'rejected_lost_or_uncertain_never_retried', nativeSave:false,nativeDelivery:false,
   nativePersistentActor:'unverified_until_runner' }));

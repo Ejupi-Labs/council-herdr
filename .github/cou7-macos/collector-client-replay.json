@@ -1,1 +1,1 @@
-{"scope":"synthetic_child_processes","armedBeforeSend":true,"duplicateAndMissingArmRejected":true,"realDelivery":false}
+{"scope":"synthetic_child_processes","armedBeforeSend":true,"duplicateAndMissingArmRejected":true,"ownedObserverCancellation":true,"realDelivery":false}

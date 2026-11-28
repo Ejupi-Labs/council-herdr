@@ -4,15 +4,17 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { startCollector } from './collector-client.mjs';
 
 const require = createRequire(import.meta.url);
 const { evaluate } = require('./ui-gate.cjs');
+const { validate:validateCreated } = require('./created-check.cjs');
 const exec = promisify(execFile);
 const [native, app, targetPid, project, evidence, initialInspection] = process.argv.slice(2);
 const actor = spawn(native, ['server', targetPid], { stdio: ['pipe', 'pipe', 'ignore'] });
 const lines = createInterface({ input: actor.stdout });
 const seen = [], waiters = new Set();
-let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false, delegateFormObserved = false;
+let actorExited = false, sequence = 0, ui = 'not_run', first = 'none', overlayOpened = false, workItemMutations = 0, workItemMutationAttempts = 0, createdVerified = false, delegateFormObserved = false, actorVerified = false, delegationAttempts = 0, delegationGestures = 0;
 const log = value => process.stdout.write(JSON.stringify(value) + '\n');
 function publish(value) {
   seen.push(value); log(value);
@@ -213,17 +215,61 @@ try {
       log({stage:'actor_visible_readback',interface:'Vision_owned_window_crop',actorExact});
       ui = actorExact ? 'work_item_created_actor_verified' : 'delegate_form_open_actor_unconfirmed';
       first = actorExact ? 'delegation_confirmation_not_attempted' : 'actor_visible_readback_absent';
+      if (actorExact) {
+        actorVerified = true;
+        const invoke = async args => JSON.parse((await exec(process.env.COU7_NODE,[process.env.COU7_CLI,'work-item',...args,'--project',project],{cwd:project,timeout:15000})).stdout);
+        const beforeList = await invoke(['list']), beforeShow = await invoke(['show','--id',created.id]);
+        const before = validateCreated(beforeList,beforeShow,project);
+        log({stage:'pre_confirm_readback',interface:'installed_CLI_readonly',pass:before.pass,idMatches:before.id === created.id,revision:before.revision ?? null});
+        if (!before.pass || before.id !== created.id) throw new Error('pre_confirm_readback_mismatch');
+        let confirmPlan;
+        try {
+          const p = await exec(process.execPath,[fileURLToPath(new URL('./visual-confirm-plan.cjs',import.meta.url)),`${evidence}/actor-native.png`,fileURLToPath(new URL('.',import.meta.url)),'0','0',`${evidence}/actor-native.png`],{timeout:10000});
+          confirmPlan=JSON.parse(p.stdout);
+        } catch {}
+        log({stage:'pre_confirm_visual_readback',interface:'ScreenCaptureKit_and_Vision',matched:confirmPlan?.matched === true,actorPreviouslyExact:actorExact});
+        if (!confirmPlan?.matched) throw new Error('pre_confirm_visual_readback_absent');
+        if (![process.env.COU7_NODE,process.env.COU7_CLI,process.env.COU7_HC,process.env.COU7_ARCH].every(x=>typeof x==='string' && existsSync(x))) throw new Error('collector_dependencies_unavailable');
+        const fixtureCollector=process.env.COU7_FAKE_COLLECTOR;
+        const collector=startCollector({node:process.env.COU7_NODE,script:fixtureCollector ?? fileURLToPath(new URL('./collect.mjs',import.meta.url)),
+          args:fixtureCollector ? ['on_confirm'] : [process.env.COU7_ROOT,process.env.COU7_HC,process.env.COU7_NODE,process.env.COU7_CLI,project,created.id,process.env.COU7_ARCH],
+          onRecord:record=>log({stage:'collector_record',record})});
+        const armed=await collector.armed;
+        log({stage:'collector_preconfirm',interface:'owned_observer',armed,running:collector.running()});
+        if (!armed || !collector.running()) { collector.cancel();await collector.completed;throw new Error('collector_not_armed'); }
+        let confirmation,confirmationUnknown=false;
+        delegationAttempts = 1;
+        try { confirmation=await request('visual_press','Confirm delegation'); } catch { confirmationUnknown=true; }
+        delegationGestures=confirmationUnknown ? null : confirmation?.gestureCount===1 ? 1 : 0;
+        if (confirmation && !confirmation.ok && !confirmation.gestureCount) {
+          collector.cancel();await collector.completed;throw new Error('confirm_gesture_guard_rejected');
+        }
+        const delivery=await collector.completed;
+        const verdict=delivery.records.find(x=>x.stage==='delivery_verdict')?.value;
+        const observed=delivery.records.find(x=>x.stage==='delivery_observation')?.value;
+        const delivered=delivery.code===0 && verdict?.pass===true && observed?.assignmentCount===1 && observed?.expectedHeading===true && observed?.expectedNext===true;
+        log({stage:'delegation_delivery_verdict',interface:'Core_and_installed_CLI',pass:delivered,collectorExit:delivery.code,
+          nativeGestureObserved:confirmation?.ok===true && confirmation.gestureCount===1,nativeGestureUnknown:confirmationUnknown});
+        if (!delivered) {
+          try { const current=await invoke(['show','--id',created.id]); const item=current.item;
+            log({stage:'uncertain_delegation_readback',interface:'installed_CLI_readonly',idMatches:item?.id===created.id,
+              state:item?.state ?? null,linked:item?.job?.linked ?? false,sessionId:item?.job?.sessionId ?? null,deliveryState:item?.job?.deliveryState ?? null}); } catch {}
+          throw new Error('delegation_delivery_unconfirmed');
+        }
+        ui=confirmation?.ok===true && confirmation.gestureCount===1 ? 'delegation_result_verified' : 'delegation_result_gesture_unconfirmed';
+        first='workspace_reopen_not_attempted';
+      }
     }
   }
 } catch (error) {
   first = /^[a-z_]+$/.test(error.message) ? error.message : 'controller_error';
-  ui = delegateFormObserved ? 'delegate_form_open_actor_unconfirmed' : createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
+  ui = delegationAttempts && delegationGestures !== 0 ? 'delegation_outcome_unconfirmed' : actorVerified ? 'actor_verified_confirmation_not_sent' : delegateFormObserved ? 'delegate_form_open_actor_unconfirmed' : createdVerified ? 'work_item_created_detail_unconfirmed' : workItemMutations === 0 ? 'incomplete_before_work_item_mutation' : 'save_outcome_unconfirmed';
   if (overlayOpened) {
     try { await request('capture', 'failure'); } catch { log({ stage:'native_failure_capture', ok:false }); }
     await appCommand('failure_shot', ['shot', `${process.env.COU7_ROOT}/failure-internal.png`]);
   }
 } finally {
-  log({ stage:'controller_summary', ui, firstFailure:first, workItemMutations, workItemMutationAttempts });
+  log({ stage:'controller_summary', ui, firstFailure:first, workItemMutations, workItemMutationAttempts, delegationAttempts, delegationGestures });
   if (!actorExited) {
     try { await request('quit'); } catch { actor.kill('SIGTERM'); }
   }
