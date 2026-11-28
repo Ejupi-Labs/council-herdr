@@ -44,9 +44,17 @@ function plan(frame, templates, originX, originY) {
   if(frame.width!==1024 || frame.height!==681 || !Number.isFinite(originX) || !Number.isFinite(originY) ||
      templates.council.width!==76 || templates.council.height!==24 || templates.project.width!==85 || templates.project.height!==24 ||
      templates.workItems.width!==90 || templates.workItems.height!==23) return {matched:false,reason:'unexpected_geometry',point:null};
-  const scores={council:score(frame,templates.council,126,24),project:score(frame,templates.project,139,157),workItems:score(frame,templates.workItems,337,233)};
+  const scores={council:score(frame,templates.council,126,24),project:score(frame,templates.project,139,157)};
   if(Object.values(scores).some(x=>x>3)) return {matched:false,reason:'anchor_mismatch',scores,point:null};
-  return {matched:true,scores,local:[380,245],origin:[originX,originY],point:[originX+380,originY+245]};
+  const candidates=[];
+  for(let y=225;y<=280;y++) {
+    const value=score(frame,templates.workItems,337,y);
+    if(value<=3) candidates.push({y,score:value});
+  }
+  if(candidates.length!==1) return {matched:false,reason:'button_nonunique_or_missing',scores,candidates:candidates.length,point:null};
+  scores.workItems=candidates[0].score;
+  const local=[380,candidates[0].y+12];
+  return {matched:true,scores,local,origin:[originX,originY],point:[originX+local[0],originY+local[1]]};
 }
 function main(argv) {
   const [frameFile, templateDir, x, y]=argv;
