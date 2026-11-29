@@ -30,3 +30,12 @@ test('an ambiguous rejection keeps the original session submitted and never post
  await assert.rejects(()=>submitPrivateTeam(params,{onPrepared:r=>{receipt=r},start:async()=>({}),post:async()=>{posts++;return {success:false,sessionId:'other',error:'ambiguous'}},match:async()=>{matches++;return {matches:false}}}),/do not resend/);
  assert.equal(receipt.sessionId,params.sessionId);assert.equal(posts,1);assert.equal(matches,1);
 });
+for(const reply of [
+ {success:false,sessionId:'other-session',rejection:'not_reserved',code:'private_broker_unavailable'},
+ {success:false,sessionId:params.sessionId,rejection:'not_reserved',code:'unknown_code'},
+ {success:false,sessionId:params.sessionId,code:'private_task_invalid_utf8'}
+])test(`a mismatched or incomplete refusal remains uncertain: ${JSON.stringify(reply)}`,async()=>{
+ let submitted=false,reads=0;
+ await assert.rejects(()=>submitPrivateTeam(params,{start:async()=>({}),onPrepared:()=>{submitted=true},onRejected:()=>{submitted=false},post:async()=>reply,match:async()=>{reads++;return {matches:false}}}),/do not resend/i);
+ assert.equal(submitted,true);assert.equal(reads,1);
+});

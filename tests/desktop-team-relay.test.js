@@ -13,7 +13,64 @@ import {TeamStore} from '../herdr/mods/council/runtime/team.mjs';
 import {matchesDesktopTask} from '../herdr/mods/council/runtime/delegations.mjs';
 import {serve,readPrivateRequest,receive,resolveCoreCli,verifyTarget} from '../lib/desktop-team-relay.js';
 import {JobManager} from '../lib/jobs.js';
+import {callTeamMember} from '../lib/team.js';
+import {privateTeamRequest,submitPrivateTeam} from '../herdr/mods/council/desktop-team-channel.js';
 const installer=fileURLToPath(new URL('../herdr/install.js',import.meta.url)),hash=s=>createHash('sha256').update(s).digest('hex');
+
+test('unavailable private broker leaves the Team form editable before reservation',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'council-broker-refusal-')),old=process.cwd();t.after(()=>{process.chdir(old);rmSync(root,{recursive:true,force:true})});process.chdir(root);
+ const role=new TeamStore(root).set({id:'qa',agent:'codex',role:'Verifier'}),task='synthetic task',sessionId='desktop-broker-refusal';
+ let launches=0,reads=0,submitted=false,pinned=true;
+ const manager=new JobManager({cwd:root,herdr:{terminalId:null},privateBrokerPreflight:()=>{throw Error('fixture host unavailable')},workerLauncher:()=>{launches++;return {success:true,address:'t8'}}});
+ const params={member:'qa',sessionId,task,timeout:'90',memberProfile:role};
+ const transport={start:async()=>({}),onPrepared:()=>{submitted=true},onRejected:()=>{submitted=false},match:async()=>{reads++;return {matches:false}},
+  post:async(_relay,value)=>{const {receipt}=privateTeamRequest({...params,task:value});
+   const scope={...receipt,project:root,machine:null,targetNode:process.execPath,targetScript:join(root,'engine','lib','desktop-team-relay.js'),targetCli:join(root,'engine','bin','council.js')};
+   return receive({scope,task:value},{manager,call:(m,a,o)=>callTeamMember(m,a,{...o,codexBinding:pinned?{}:null})});}};
+ await assert.rejects(()=>submitPrivateTeam(params,transport),/broker.*unavailable/i);
+ assert.equal(submitted,false);assert.equal(reads,0);assert.equal(launches,0);assert.equal(existsSync(join(root,'.agent_workspace',sessionId)),false);
+ pinned=false;assert.equal(await submitPrivateTeam(params,transport),sessionId);assert.equal(launches,1);
+});
+
+test('invalid UTF-8 Team task leaves the form editable before reservation',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'council-utf8-refusal-')),old=process.cwd();t.after(()=>{process.chdir(old);rmSync(root,{recursive:true,force:true})});process.chdir(root);
+ const role=new TeamStore(root).set({id:'qa',agent:'codex',role:'Verifier'}),sessionId='desktop-utf8-refusal';
+ let launches=0,reads=0,submitted=false,pinned=true;
+ const manager=new JobManager({cwd:root,herdr:{terminalId:null},privateBrokerPreflight:()=>assert.fail('invalid text must be rejected before broker check'),workerLauncher:()=>{launches++;return {success:true,address:'t8'}}});
+ const params={member:'qa',sessionId,task:'bad \ud800 text',timeout:'90',memberProfile:role};
+ const transport={start:async()=>({}),onPrepared:()=>{submitted=true},onRejected:()=>{submitted=false},match:async()=>{reads++;return {matches:false}},
+  post:async(_relay,value)=>{const {receipt}=privateTeamRequest({...params,task:value});
+   const scope={...receipt,project:root,machine:null,targetNode:process.execPath,targetScript:join(root,'engine','lib','desktop-team-relay.js'),targetCli:join(root,'engine','bin','council.js')};
+   return receive({scope,task:value},{manager,call:(m,a,o)=>callTeamMember(m,a,{...o,codexBinding:pinned?{}:null})});}};
+ await assert.rejects(()=>submitPrivateTeam(params,transport),/valid UTF-8/i);
+ assert.equal(submitted,false);assert.equal(reads,0);assert.equal(launches,0);assert.equal(existsSync(join(root,'.agent_workspace',sessionId)),false);
+ pinned=false;params.task='valid text';assert.equal(await submitPrivateTeam(params,transport),sessionId);assert.equal(launches,1);
+});
+
+for(const kind of ['broker','utf8','legacy'])test(`a returned ${kind} rejection cannot unlock an existing reservation`,async t=>{
+ const root=mkdtempSync(join(tmpdir(),'council-returned-reservation-')),old=process.cwd();t.after(()=>{process.chdir(old);rmSync(root,{recursive:true,force:true})});process.chdir(root);
+ const role=new TeamStore(root).set({id:'qa',agent:'codex',role:'Verifier'}),sessionId=`desktop-existing-${kind}`,task=kind==='utf8'?'bad \ud800 text':'fixture';
+ let launches=0,submitted=false,reads=0;
+ const manager=new JobManager({cwd:root,herdr:{terminalId:null},privateBrokerPreflight:()=>{throw Error('fixture unavailable')},workerLauncher:()=>{launches++;return {success:true,address:'t8'}}});
+ mkdirSync(join(root,'.agent_workspace',sessionId),{recursive:true});
+ if(kind==='legacy')writeFileSync(join(root,'.agent_workspace',sessionId,'session.json'),'{}');
+ const params={member:'qa',sessionId,task,timeout:'90',memberProfile:role};
+ await assert.rejects(()=>submitPrivateTeam(params,{start:async()=>({}),onPrepared:()=>{submitted=true},onRejected:()=>{submitted=false},match:async()=>{reads++;return {matches:false}},
+  post:async()=>{const {receipt}=privateTeamRequest(params),scope={...receipt,project:root,machine:null,targetNode:process.execPath,targetScript:join(root,'engine','lib','desktop-team-relay.js'),targetCli:join(root,'engine','bin','council.js')};
+   const result=await receive({scope,task},{manager,call:(m,a,o)=>callTeamMember(m,a,{...o,codexBinding:{}})});assert.equal(result.rejection,undefined);return result;}}),/do not resend/i);
+ assert.equal(submitted,true);assert.equal(reads,1);assert.equal(launches,0);
+});
+
+test('an indeterminate reservation or a different returned session is not promoted to a refusal',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'council-indeterminate-')),old=process.cwd();t.after(()=>{process.chdir(old);rmSync(root,{recursive:true,force:true})});process.chdir(root);
+ const role=new TeamStore(root).set({id:'qa',agent:'codex',role:'Verifier'}),task='fixture',sessionId='desktop-indeterminate';
+ const manager=new JobManager({cwd:root,herdr:{terminalId:null}}),params={member:'qa',sessionId,task,timeout:'90',memberProfile:role};
+ const {receipt}=privateTeamRequest(params),scope={...receipt,project:root,machine:null,targetNode:process.execPath,targetScript:join(root,'engine','lib','desktop-team-relay.js'),targetCli:join(root,'engine','bin','council.js')};
+ const blocked=join(root,'not-a-directory');writeFileSync(blocked,'fixture');manager.workspace.baseDir=blocked;
+ const failure={success:false,code:'private_broker_unavailable',error:'fixture refusal'};
+ const unknown=await receive({scope,task},{manager,call:async()=>failure});assert.equal(unknown.rejection,undefined);assert.match(unknown.error,/original session/i);
+ const other=await receive({scope,task},{manager,call:async()=>({...failure,sessionId:'other-session'})});assert.equal(other.rejection,undefined);assert.equal(other.sessionId,'other-session');
+});
 
 test('loopback Team relay authenticates once, freezes scope and reconciles by digest',async t=>{
  const root=mkdtempSync(join(tmpdir(),'council-relay-'));t.after(()=>rmSync(root,{recursive:true,force:true}));

@@ -22,7 +22,9 @@ export async function submitPrivateTeam(params,{start,post,match,onPrepared,onRe
     const response=await post(relay,task);
     if(response?.success===true && response.sessionId===receipt.sessionId)return receipt.sessionId;
     const rejected={team_profile_changed:'The Team role changed. Refresh the roster before calling this member.',
-      invalid_codex_executable:'The Codex selection is invalid. Inspect the Council installation.'};
+      invalid_codex_executable:'The Codex selection is invalid. Inspect the Council installation.',
+      private_broker_unavailable:'The verified Windows system broker host or installed broker is unavailable.',
+      private_task_invalid_utf8:'The private Team task must be valid UTF-8 text.'};
     if(response?.success===false && response.sessionId===receipt.sessionId && response.rejection==='not_reserved' && rejected[response.code]) {
       onRejected?.();throw Object.assign(Error(rejected[response.code]),{definite:true});
     }
