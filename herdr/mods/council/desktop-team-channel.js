@@ -12,15 +12,21 @@ export function privateTeamRequest(params) {
   if(!params.memberProfile || params.memberProfile.id!==params.member)throw Error('Refresh the Team roster before calling this member.');
   return {task,receipt:{sessionId:params.sessionId,member:params.member,mode:'delegate',timeoutSec,taskSha256:sha(task),profileSha256:teamProfileDigest(params.memberProfile)}};
 }
-export async function submitPrivateTeam(params,{start,post,match,onPrepared}) {
-  const {task,receipt}=privateTeamRequest(params);onPrepared?.(receipt);
+export async function submitPrivateTeam(params,{start,post,match,onPrepared,onRejected}) {
+  const {task,receipt}=privateTeamRequest(params);
+  // Starting a relay cannot reserve a job: only its authenticated POST can.
+  const relay=await start(receipt);
+  onPrepared?.(receipt);
   let reason='The launcher returned no acknowledgement.';
   try {
-    const relay=await start(receipt);
     const response=await post(relay,task);
     if(response?.success===true && response.sessionId===receipt.sessionId)return receipt.sessionId;
+    const rejected={team_profile_changed:'The Team role changed. Refresh the roster before calling this member.',
+      invalid_codex_executable:'The Codex selection is invalid. Inspect the Council installation.'};
+    if(response?.success===false && response.sessionId===receipt.sessionId && response.rejection==='not_reserved' && rejected[response.code]) {
+      onRejected?.();throw Object.assign(Error(rejected[response.code]),{definite:true});
+    }
     reason='The original Team session could not be confirmed.';
-    if(response?.success===false && response.sessionId!==receipt.sessionId)throw Object.assign(Error(reason),{definite:true});
   } catch(error) {if(error?.definite)throw error;reason='The original Team session could not be confirmed.';}
   try {if((await match(receipt))?.matches===true)return receipt.sessionId}catch{}
   throw Error(`${reason} Inspect session ${receipt.sessionId} in Delegations; do not resend this task.`);

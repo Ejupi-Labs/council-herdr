@@ -221,8 +221,9 @@ export default class Council extends View {
         if (!config || (config.node !== undefined && (typeof config.node !== 'string' || !config.node.trim()))) {
           throw new Error('Council config.json needs a Node.js executable path.');
         }
-        this.config = { machine: null, node: config.node ?? 'node', entry: `${root}/runtime/council.mjs`,
-          cli: config.cli || `${root}/engine/bin/council.js`, channel:`${root}/engine/lib/desktop-team-relay.js` };
+        const cli=config.cli || `${root}/engine/bin/council.js`;
+        const channel=/[\\/]bin[\\/]council\.js$/i.test(cli) ? cli.replace(/[\\/]bin[\\/]council\.js$/i,'/lib/desktop-team-relay.js') : null;
+        this.config = { machine: null, node: config.node ?? 'node', entry: `${root}/runtime/council.mjs`, cli, channel, modRoot:root };
         this.refresh(cx);
         this.resumeInvitations(cx);
         cx.timer.every(5000, cx => this.refresh(cx));
@@ -1451,15 +1452,26 @@ export default class Council extends View {
             id=form.sessionId;
           } else id=await submitPrivateTeam({...params,memberProfile:form.member},{
             onPrepared:receipt=>{form.submitted=true;form.privateReceipt=receipt},
+            onRejected:()=>{form.submitted=false;form.privateReceipt=null},
             start:async receipt=>{
-              if(!engine.channel || !await readTextFile(engine.channel,{on:engine.machine}))throw Error('Install the Council Desktop engine on the project machine.');
-              const scope={...receipt,project,machine:engine.machine ?? null,targetNode:engine.node,targetScript:engine.channel,targetCli:engine.cli};
+              let channelPresent=false;
+              try { channelPresent=!!engine.channel && !!await readTextFile(engine.channel,{on:engine.machine}); } catch {}
+              if(!channelPresent)throw Error('Install a compatible Council engine on the project machine.');
+              const scope={...receipt,project,machine:engine.machine ?? null,targetNode:engine.node,targetScript:engine.channel,targetCli:engine.cli,modRoot:engine.modRoot};
               const r=await executeEngine(exec,this.config,'channel',['start',JSON.stringify(scope)],undefined,10000);
-              if(r.code!==0)throw Error('Council could not start the private Team relay.');
-              return JSON.parse(r.stdout);
+              if(r.code!==0) {
+                let code;try {code=JSON.parse(r.stdout)?.code} catch {}
+                const reasons={manual_unverified:'The manual Council configuration is not verified. Check config.json and the selected engine.',
+                  managed_mismatch:'The managed Council installation requires its own engine.',
+                  engine_mismatch:'The Council engine or Node executable does not match the configured installation.',
+                  ENOENT:'The configured Council engine is missing.'};
+                throw Error(reasons[code] || 'Council could not start the private Team relay. Check the selected engine and machine.');
+              }
+              let relay;try {relay=JSON.parse(r.stdout)} catch {throw Error('Council returned an invalid private Team relay.');}
+              if(!Number.isSafeInteger(relay?.port) || relay.port<1 || relay.port>65535 || !/^[a-f0-9]{64}$/.test(relay.capability ?? ''))throw Error('Council returned an invalid private Team relay.');
+              return relay;
             },
             post:async(relay,task)=>{
-              if(!Number.isSafeInteger(relay?.port) || relay.port<1 || relay.port>65535 || !/^[a-f0-9]{64}$/.test(relay.capability ?? ''))throw Error('Invalid private Team relay.');
               const response=await fetch(`http://127.0.0.1:${relay.port}/`,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${relay.capability}`},body:JSON.stringify({task})});
               return JSON.parse(await response.text());
             },match

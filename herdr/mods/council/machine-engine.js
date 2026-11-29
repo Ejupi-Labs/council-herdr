@@ -35,7 +35,9 @@ try { config = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'
 catch (error) { if (error.code !== 'ENOENT') throw error; }
 const entry = path.join(root, 'runtime', 'council.mjs');
 fs.accessSync(entry);
-console.log(JSON.stringify({node: config.node || process.execPath, entry, cli: config.cli || path.join(root, 'engine', 'bin', 'council.js'), channel:path.join(root,'engine','lib','desktop-team-relay.js')}));
+const cli=config.cli || path.join(root, 'engine', 'bin', 'council.js');
+const channel=path.join(path.dirname(path.dirname(cli)),'lib','desktop-team-relay.js');
+console.log(JSON.stringify({node: config.node || process.execPath, entry, cli, channel, modRoot:root}));
 `;
 
 export async function peerEngine(machine, execute, readFile) {
@@ -52,9 +54,9 @@ export async function peerEngine(machine, execute, readFile) {
       result = await execute(configured, args, options);
     }
     if (result.code !== 0) throw new Error(result.stderr.trim() || 'Installation lookup failed.');
-    const { node, cli, entry, channel } = JSON.parse(result.stdout);
+    const { node, cli, entry, channel, modRoot } = JSON.parse(result.stdout);
     if (![node, cli, entry, channel].every(value => typeof value === 'string' && value.trim())) throw new Error('Invalid engine paths.');
-    return { node, cli, entry, channel, machine };
+    return { node, cli, entry, channel, modRoot, machine };
   } catch (error) {
     throw new Error(`Could not open Council on ${machine}. Check the connection, Node.js on PATH and the Council Desktop installation on that machine. ${error.message}`);
   }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync,mkdirSync,rmSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,rmSync,writeFileSync,readFileSync,existsSync,symlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -20,9 +20,12 @@ test('loopback Team relay authenticates once, freezes scope and reconciles by di
  const app=join(root,'app'),project=join(root,'project');mkdirSync(project);
  const install=spawnSync(process.execPath,[installer,'--app-home',app],{encoding:'utf8'});assert.equal(install.status,0,install.stderr);
  const script=join(app,'mods','council','engine','lib','desktop-team-relay.js'),role=new TeamStore(project).set({id:'qa',agent:'codex',role:'Verifier',permission:'read',instructions:'private-role-sentinel'});
+ const alias=join(root,'app-alias');symlinkSync(app,alias,process.platform==='win32'?'junction':'dir');
+ const aliased=join(alias,'mods','council','engine','lib','desktop-team-relay.js');
+ const wrong=spawnSync(process.execPath,[aliased,'unknown'],{encoding:'utf8'});assert.equal(wrong.status,1);assert.match(wrong.stderr,/could not confirm/i);
  const stub=join(root,'stub.mjs');writeFileSync(stub,`import child from 'node:child_process';import{syncBuiltinESMExports}from'node:module';const original=child.spawnSync;child.spawnSync=(p,a,o)=>p==='hc'?{status:0,stdout:a[0]==='run'?'{"address":"t8"}':'[]',stderr:''}:original(p,a,o);syncBuiltinESMExports();`);
  const task='private-task-sentinel 漢',scope={member:'qa',sessionId:'desktop-relay-test',timeoutSec:90,taskSha256:hash(task),profileSha256:hash(JSON.stringify(role)),project,machine:null,targetNode:process.execPath,targetScript:script,targetCli:join(app,'mods','council','engine','bin','council.js')};
- const start=()=>{const r=spawnSync(process.execPath,[script,'start',JSON.stringify(scope)],{encoding:'utf8',timeout:10000,env:{...process.env,NODE_OPTIONS:`--import=${pathToFileURL(stub).href}`}});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout)};
+ const start=()=>{const r=spawnSync(process.execPath,[aliased,'start',JSON.stringify(scope)],{encoding:'utf8',timeout:10000,env:{...process.env,NODE_OPTIONS:`--import=${pathToFileURL(stub).href}`}});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout)};
  const relay=start(),url=`http://127.0.0.1:${relay.port}/`;assert.equal((await fetch(url,{method:'POST',body:JSON.stringify({task})})).status,403);
  const response=await fetch(url,{method:'POST',headers:{authorization:`Bearer ${relay.capability}`,'content-type':'application/json'},body:JSON.stringify({task})});
  const result=await response.json();assert.equal(result.success,true);assert.equal(result.sessionId,scope.sessionId);
@@ -63,7 +66,15 @@ test('a role change after digest verification cannot start a worker',async t=>{
  const store=new TeamStore(root),profile=store.set({id:'qa',agent:'codex',role:'Verifier',permission:'read'}),task='fixture';let launches=0;
  const manager=new JobManager({cwd:root,workerLauncher:()=>{launches++;return {success:true}}});
  const scope={member:'qa',sessionId:'desktop-role-race',timeoutSec:7200,taskSha256:hash(task),profileSha256:hash(JSON.stringify(profile)),project:root,machine:null,targetNode:process.execPath,targetScript:join(root,'engine','lib','desktop-team-relay.js'),targetCli:join(root,'engine','bin','council.js')};
- await assert.rejects(()=>receive({scope,task},{manager,beforeCall:()=>store.set({...profile,agent:'junie'})}),/role changed/i);assert.equal(launches,0);
+ const result=await receive({scope,task},{manager,beforeCall:()=>store.set({...profile,agent:'junie'})});assert.equal(result.rejection,'not_reserved');assert.equal(result.code,'team_profile_changed');assert.equal(launches,0);
+});
+
+test('an existing reservation cannot become a definite editable rejection',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'council-reserved-')),old=process.cwd();t.after(()=>{process.chdir(old);rmSync(root,{recursive:true,force:true})});process.chdir(root);
+ const profile=new TeamStore(root).set({id:'qa',agent:'codex',role:'Verifier'}),task='fixture',manager=new JobManager({cwd:root});
+ const scope={member:'qa',sessionId:'desktop-existing',timeoutSec:90,taskSha256:hash(task),profileSha256:hash(JSON.stringify(profile)),project:root,machine:null,targetNode:process.execPath,targetScript:join(root,'engine','lib','desktop-team-relay.js'),targetCli:join(root,'engine','bin','council.js')};
+ mkdirSync(join(manager.workspace.baseDir,scope.sessionId),{recursive:true});new TeamStore(root).set({...profile,role:'Changed'});
+ const result=await receive({scope,task},{manager});assert.equal(result.success,false);assert.equal(result.rejection,undefined);assert.match(result.error,/original session/i);
 });
 
 test('receiver preserves maximum escaped Team task and its original long deadline',async t=>{
@@ -79,6 +90,19 @@ test('a project-local Core executable is rejected before execution',t=>{
  const root=mkdtempSync(join(tmpdir(),'council-fake-hc-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const fake=join(root,process.platform==='win32'?'hc.exe':'hc');writeFileSync(fake,'fixture');let invoked=0;
  assert.throws(()=>resolveCoreCli(root,{searchPath:root,run:()=>{invoked++;return {status:0,stdout:'hc 0.1.21'}}}),/outside the project/);assert.equal(invoked,0);
+});
+
+test('manual policy changes after relay start fail closed before the receiver',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'council-manual-race-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const project=join(root,'project'),mod=join(root,'app','mods','council');mkdirSync(project);mkdirSync(mod,{recursive:true});
+ const cli=fileURLToPath(new URL('../bin/council.js',import.meta.url)),script=fileURLToPath(new URL('../lib/desktop-team-relay.js',import.meta.url));
+ const role=new TeamStore(project).set({id:'qa',agent:'codex',role:'Verifier'}),task='synthetic';
+ writeFileSync(join(mod,'config.json'),JSON.stringify({node:process.execPath,cli}));
+ const scope={member:'qa',sessionId:'desktop-manual-race',timeoutSec:90,taskSha256:hash(task),profileSha256:hash(JSON.stringify(role)),project,machine:null,targetNode:process.execPath,targetScript:script,targetCli:cli,modRoot:mod};
+ const child=spawnSync(process.execPath,[script,'start',JSON.stringify(scope)],{encoding:'utf8',timeout:10000,env:{...process.env,HC_SESSION:'council-test-no-core'}});assert.equal(child.status,0,child.stderr);
+ const relay=JSON.parse(child.stdout);writeFileSync(join(mod,'config.json'),JSON.stringify({node:process.execPath,cli,codexExecutable:'unexpected'}));
+ const response=await fetch(`http://127.0.0.1:${relay.port}/`,{method:'POST',headers:{authorization:`Bearer ${relay.capability}`},body:JSON.stringify({task})});
+ assert.equal(response.status,409);assert.equal(existsSync(join(project,'.agent_workspace',scope.sessionId)),false);
 });
 
 test('peer target must match its receipt-covered engine and stay outside the project',()=>{
