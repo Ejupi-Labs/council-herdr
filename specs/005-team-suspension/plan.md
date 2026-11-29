@@ -1,33 +1,35 @@
 # Implementation plan for Team suspension and callback
 
-**Review gate** COU-12 requires independent approval of this proposal before implementation. COU-7's real Codex smoke uses the currently released path and verifies ordinary completion separately.
+**Review gate** Independent review of COU-12 precedes implementation. The COU-7 Codex smoke verifies ordinary completion on the released path separately.
 
 ## First increment
 
-Use one local managed parent and one linked managed child, with one waiting generation and one callback segment. The operator requests the callback after final child evidence is available. An agent-originated callback request, multiple children, repeated waiting generations and automatic wake-up are outside this increment. Preserve the original deadline. Cross-platform repository tests exercise the storage and wire paths. The native gate uses an isolated local Core and deterministic participants before any further real-agent run.
+One local managed parent, one bound managed child, one waiting generation and at most one fresh parent segment within the original deadline. The child explicitly calls back for a result or a decision. An optional operator recovery command may settle an already authorized pre-Start request. Further child turns, additional waiting generations and periodic services are outside this increment. The native gate uses an isolated local Core and deterministic participants before any further model test.
 
-## Durable state and authority
+## Durable records and execution
 
-| State | Evidence and behavior |
+| Fact or phase | Durable behavior |
 | --- | --- |
-| `running` | Original item attempt and parent segment are bound to project, role, process and accepted definition. The child claim must identify a managed session started by this parent. |
-| `checkpoint_committed` | Versioned append contains child binding, progress, decisions, unresolved questions and next action. Save before shutdown. Require the current owned process identity and a completed turn correlated with the committed checkpoint. |
-| `awaiting_callback` | Parent stop receipt proves the exact process is gone. Worker settles and exits. Status and result reads never start a process. Child result may arrive while Council is closed. |
-| `callback_started` | Explicit authorized request claims one exclusive Start fence for the original generation. Deterministic callback segment identity is committed first. Launch only after the claimant receives a positive acknowledgement of its own Start. |
-| `resumed` | Distinct process and terminal identity are verified with receipts. The resumed segment writes to the same logical attempt under the preserved deadline. |
-| `final` or attention | Final resumed capture can yield `result_ready`. On uncertain stop/Start, keep evidence and expose read-only reconciliation. Failure or expiry stays actionable and cannot authorize another launch by default. |
+| `bound` | Before launching the child, persist origin, attempt, reserved child session and evidence slot. Grant callback submission to the matching managed child turn. It can submit before the parent's checkpoint. |
+| `checkpoint_committed` / `parent_off` | Parent checkpoint precedes the stop attempt. The exact owned parent's verified exit yields `parent_off`. Persist an unconfirmed stop separately. The parent worker can exit after settlement. |
+| `request_accepted` / `evidence_committed` / `child_settled` | The explicit request fixes its instruction and expected evidence kind. The child can commit the evidence before or after the request. Its worker records proof of the completed turn and submitted handoff before its own normal exit. |
+| `callback_ready` | A relevant write reevaluates the durable facts under the generation's serialization boundary. The last verified prerequisite can publish readiness in the same mutation. Bounded startup recovery can reconstruct readiness from those facts. Both require the explicit request. |
+| `callback_started` / `resumed` | An executor claims one durable Start for a deterministic segment. Only the claimant with positive acknowledgement can launch. Save the verified new process and terminal receipt. An ambiguous Start or launch blocks replay. |
+| `final`, expired or attention | Final resumed capture can enable normal review. Missing proof, revoked authority, stale generation or expiry preserves evidence and displays next action without a new start. |
 
-Reuse the validated work-item attempt and journal for origin and revision, Team's caller and role verification for managed identity, and Herdr's terminal identity and completed-turn guard for actual shutdown. A caller-supplied address, role label, path, marker in the terminal screen or actor string cannot grant authority. Validate a fresh authority and capability context for the installed local operator action. Agent checkpoint submission must use the authorized runtime channel for the managed turn. A read-only model's sandbox permissions stay in force. Do not adopt a borrowed process, interrupt an input wait, weaken formal voting, or use a screen capture as a control request.
+Store facts in a project-local append-only journal with an exclusive generation mutation boundary. An event can contain both a prerequisite and its ready marker. Pin role permissions, identity evidence, content digests and bounded typed fields. Bind receipts to the original machine/project, item and attempt. Apply hardened filesystem publication and fail closed on an ambiguous or damaged write.
 
-Serialize checkpoint, stop observation, callback claim and final attempt projection against the same wait generation. Store typed, bounded content and immutable references or digests for the checkpoint and child evidence, with no arbitrary file path from callers. Record parent segment and child job identities plus a stable callback receipt. Issue a fresh lease for the callback process after revalidating role, origin and revision. An incomplete write keeps the previously valid state or an explicit uncertain status. A reconciliation read uses the original segment only. It never starts or sends. Child completion and deadline expiration need no scheduler.
+### Event delivery and restart
 
-## Interface sketch
+1. Request acceptance, verified parent exit and child evidence/settlement commit before signalling the executor. Participants can end their turns after their own handoffs. The settlement worker tries the bounded executor after its write. Repeated signals can request another queue inspection and carry no launch authority.
+2. The last writer drains one eligible generation or hands off to an owned one-shot runner. If it crashes before handoff, a new Council runtime startup/restart entry point drains eligible pre-Start records for verified local projects. Implement and prove that hook separately from Workspace opening and ordinary CLI or MCP reads, including fresh process reads. There is no waiting model or periodic wake-up. While the runtime is down the committed request remains available for the next startup.
+3. The executor revalidates the original deadline and every binding before exclusive Start and again before any model launch. A proven absent Start permits an eligible request to be claimed. A committed Start without a conclusive launch receipt permits inspection only. Restore a verified receipt from the original segment where possible.
+4. At the original deadline, including equality, eligibility ends. Retain request, evidence and receipts. Views show expiry without a timer or dispatch. An uncertain Start stays uncertain after expiry. A further attempt requires a separate work-item lifecycle decision.
 
-| Surface | Proposed contract |
-| --- | --- |
-| CLI and MCP checkpoint | A managed caller submits generation-bound structured checkpoint content through the authorized runtime. Reply identifies the item, attempt, child and checkpoint. Same request and payload return the saved receipt. Conflicting content, foreign child or missing process binding gives zero stop requests. |
-| CLI and MCP callback | A capability-gated local operator submits item, wait generation, expected revision and stable request ID. Scope/role and child evidence resolve inside Council. Positive reply returns the original attempt, callback segment and current phase. Missing prerequisites or invalid authority return typed attention/conflict without dispatch. |
-| Workspace and read surfaces | Show wait, child, next action and off/unconfirmed state. Preserve the old `in_progress` projection for a wait, with an additive continuation detail. Expose a single explicit Callback action once eligible. Keep normal review actions unavailable until the resumed segment provides the final result. |
-| Existing data and old readers | Older completed jobs retain their current results. No migration infers a wait by reading transcripts. Version new state so older readers cannot convert a checkpoint into a completed result. Existing ordinary callbacks, input pauses and portable work items retain their prior meanings. |
+Reuse Team caller verification and add a turn-bound runtime capability. Labels, scalar addresses, project paths and terminal text cannot authorize checkpoints, callbacks or stops. Recheck revocation, work revision and evidence digest before launch. Agent permissions and existing formal review rules remain in force.
 
-The resumed brief contains the original item and criteria reference, stable attempt, prior segment and callback IDs, source child and verified evidence, checkpoint summary, decisions and unresolved work, and the next action. It contains no credentials, whole transcript or unfiltered local environment. Treat quoted child output as evidence, separate from the approved task instructions.
+## Surfaces and compatibility
+
+The [wire and authority contract](contracts/callback.md) defines the typed handoffs, readiness, receipts and operator recovery. Workspace shows the open wait, reason, child and next action through compatible `in_progress` or `needs_attention` plus additive continuation detail. It needs no operator callback on the ordinary path. CLI and MCP reads use the same durable view. New checkpoint records cannot project a completed result to older readers. Legacy jobs preserve completion, user input waits and independent Team calls.
+
+The resumed brief carries the exact criteria reference, original attempt and segments, bounded checkpoint and verified child handoff, with a result or decision next step. Preserve the role's permissions. Child text is evidence. Exclude credentials, full transcripts and local environment dumps.

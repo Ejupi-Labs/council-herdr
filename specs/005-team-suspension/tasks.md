@@ -1,24 +1,27 @@
 # Tasks and acceptance checks
 
-**Branch scope** Specification only until independent review. Before implementation, capture test identifiers and the working role permissions in the pilot.
+**Branch scope** Specification only until independent review. First implementation proves one managed child and one waiting generation within the original deadline.
 
 | Task | Outcome |
 | --- | --- |
-| T001 | Confirm with the owner that an explicit operator callback and the original deadline are the first-increment defaults. Freeze wire envelopes and the journal version before coding. |
-| T002 | Implement authenticated managed checkpoint and durable stop/reservation states. Cover exact-turn identity, a child that can outlive the parent, restart/read, and no final result from a checkpoint. |
-| T003 | Implement explicit callback reservation, exclusive Start, stable segment and context, and bounded read-only reconciliation. Cover replay, collision, expired or stale readback, durability faults, and PID/address reuse. |
-| T004 | Add CLI, MCP and Workspace projections. Keep current results readable, show state and next action in the same project, surface one eligible action, and preserve the existing review gate. |
-| T005 | Run simulated failure checks and an isolated native Core fixture gate. Exercise the installed Workspace create, wait, process exit, explicit callback and final readback. Review evidence before expanding to a real agent. |
+| T001 | Freeze the [callback contract](contracts/callback.md), turn-capability proof and journal version. Demonstrate a bounded startup/restart executor hook separate from normal reads. |
+| T002 | Implement authorized parent checkpoint, child binding, evidence publication and verified child settlement. Guard shutdown by current process identity and preserve input waits. |
+| T003 | Admit explicit child requests, coordinate last-event activation and startup recovery, claim exclusive Start, and recover receipts idempotently. Reject replay after ambiguous Start. |
+| T004 | Project wait and outcome via CLI/MCP/Workspace. Preserve older records, same-scope next action and review/closure gates. Optional operator recovery acts on the accepted request only. |
+| T005 | Run the failure matrix and an installed-package native Core check with deterministic participants. Record genuine child-initiated activation and process exit. Require separate authorization for any real-model expansion. |
 
 ## Acceptance matrix
 
 | Check | Evidence required |
 | --- | --- |
-| A01 · Existing behavior | Baseline Team regression confirms archive and stop after completed turn, a fresh Team call and no automatic follow-up. Record it as simulated transport. Observe the ordinary `result_ready` projection independently of child progress. |
-| A02 · Parent really off while incomplete | Bind and start the child. Capture parent turn/PID and durable checkpoint, parent exit and worker wait with reason exit while the child is live, and the same item/attempt still open. Reopen with no launch. Read next action from two clients. |
-| A03 · Explicit callback | Finish child while parent is off. Show zero automatic starts. Request callback once. Verify same logical attempt, fresh segment/PID, child evidence and exact checkpoint, role/permissions, remaining action, and final handoff. |
-| A04 · Duplicate and uncertain delivery | Race callbacks with same and different IDs. Lose replies before and after Start. Restart and repeat read/reconcile. Assert only the winner can start and an uncertain result never causes a second dispatch. |
-| A05 · Fail closed | Exercise stale work revision, different same-named project, wrong child, corrupt checkpoint, role removal, expiry, confirmed input pause, borrowed process and reused PID/address. Assert zero invalid stops or callbacks, unchanged evidence, and visible recovery guidance. |
-| A06 · Lifecycle | Verify a wait is inspectable but cannot enable review/closure. Finishing the resumed segment enables normal review. Preserve legacy records and formal ballot authority. |
+| A01 · Existing behavior | Simulated Team regression verifies archive and stop after completed turn, a later call with a separate job, and no automatic follow-up. Verify baseline work-item result projection. |
+| A02 · Parent off, work open | Save a checkpoint with the child still live. Observe parent PID absent and worker wait with reason exit. Read the same open item/attempt from another client with zero launches. Then settle the child without a request and observe zero launches again. |
+| A03 · Child request first | Bound child commits its request before parent checkpoint/stop and before evidence. The child supplies evidence, settles and exits before the delayed parent stop receipt. Verify one callback when stop is committed, with no operator action. |
+| A04 · Parent and evidence first | Parent has verified exit, and the active child publishes evidence before its explicit request. Confirm zero starts before the request and before verified child settlement. The child settles its turn and ends without waiting. Verify one new parent PID on the same attempt. |
+| A05 · Remaining orders and decision handoff | Exercise all six orders of request, verified parent off and evidence publication under deterministic transitions. Keep child mutations on the active authorized turn. Vary which settlement event is last. Run both handoff kinds. Verify exact checkpoint, child evidence, criteria and next action, including an unresolved decision. No automatic child turn. |
+| A06 · Acknowledgement and process loss | Lose the request reply after commit. Exit both participants. Crash writer/executor before signalling with all prerequisites saved. Restart the runtime and verify one unattended pre-Start claim. Race consumers, retry the same request and reject conflicting ID or payload. |
+| A07 · Start uncertainty | Fail before/after launch with a committed Start and lose the Start acknowledgement. Reconcile only the original segment. Assert zero replacement launches after restart, deadline expiry or operator recovery. |
+| A08 · Authority and expiry | Exercise wrong/revoked child, untrusted channel, same-named foreign project, stale revision or role, damaged/mismatched evidence, missing stop receipt, reused PID/address and blocked or borrowed processes. Assert zero invalid starts. At deadline equality with a pending callback, verify the saved receipt, expiry and next action without a launch. |
+| A09 · Lifecycle and compatibility | A wait cannot enable review or closure. A final resumed result can. Preserve legacy reads, input pauses and ballot authority. An ordinary Workspace, CLI or MCP read never runs the executor. |
 
-Report separately the simulated checks, the native transport with deterministic participants, and any later real-agent test. Evidence includes event order and timestamps, item/attempt/segment/child/request IDs, verified process states, saved receipts and any unresolved side effect.
+Keep simulated, native deterministic and real-agent evidence separate. Record ordered events, timestamps, original attempt and generation, parent and child segments, request and Start receipts, process states and unresolved effects.
