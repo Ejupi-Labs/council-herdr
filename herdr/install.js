@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isDirectory } from './mods/council/runtime/store-files.mjs';
 import { prepareMenu } from './install-menu.js';
+import { validateCodexExecutable, withInstallLock } from '../lib/codex-policy.js';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const source = join(repo, 'herdr', 'mods', 'council');
@@ -23,7 +24,7 @@ const legacy = {
   'poll-view.js': 'd43e5ceb1269ced3636102c710eacced220b7c2f1d45aa83287ad8ab1c5925bd'
 };
 const files = [
-  'mod.json', 'components.js', 'delegation-view.js', 'discussion-view.js', 'machine-engine.js', 'navigation.js', 'poll-text.js', 'poll-view.js',
+  'mod.json', 'components.js', 'delegation-view.js', 'discussion-view.js', 'desktop-team-channel.js', 'machine-engine.js', 'navigation.js', 'poll-text.js', 'poll-view.js',
   'round-actions.js', 'schedule-launch.js', 'schedule-view.js', 'task-launch.js', 'team-view.js', 'work-item-actions.js', 'work-item-view.js', 'workspace-view.js', 'main.js',
   'runtime/activity.mjs', 'runtime/activity-command.mjs', 'runtime/activity-git.mjs', 'runtime/activity-log.mjs', 'runtime/activity-plan.mjs',
   'runtime/alignment.mjs', 'runtime/council.mjs', 'runtime/debate-command.mjs', 'runtime/debate-room.mjs', 'runtime/delegations.mjs', 'runtime/desktop.mjs',
@@ -38,6 +39,7 @@ const files = [
 const engineFiles = [
   'package.json', 'bin/council.js',
   ...readdirSync(join(repo, 'lib')).filter(name => name.endsWith('.js')).map(name => `lib/${name}`),
+  'lib/private-handoff-broker.ps1',
   ...readdirSync(join(repo, 'skills'), { withFileTypes: true }).filter(entry => entry.isDirectory())
     .map(entry => `skills/${entry.name}/SKILL.md`),
   ...files.filter(file => file.startsWith('runtime/')).map(file => `herdr/mods/council/${file}`)
@@ -89,13 +91,27 @@ function verifyOwnership(folder) {
   throw new Error(`Council at ${folder} has local changes or was installed manually. Archive it before installing this build.`);
 }
 
-function install(appHome, upgrade) {
+function install(appHome, upgrade, selection, clear) {
   mkdirSync(appHome, { recursive: true });
   const mods = join(appHome, 'mods');
   isDirectory(mods, { create: true });
   const destination = join(mods, 'council');
   const existing = isDirectory(destination);
   if (existing && !upgrade) throw new Error(`A mod already exists at ${destination}. Use --upgrade for a managed installation.`);
+  let config = { node: process.execPath };
+  if (existing) {
+    verifyOwnership(destination);
+    const prior = json(join(destination, 'config.json'));
+    if (Object.hasOwn(prior, 'codexExecutable')) config.codexExecutable = prior.codexExecutable;
+    if (Object.hasOwn(prior, 'codexSelectionRevision')) config.codexSelectionRevision = prior.codexSelectionRevision;
+    if (selection === undefined && !clear && Object.hasOwn(config, 'codexExecutable') !== Object.hasOwn(config, 'codexSelectionRevision')) throw new Error('The existing Codex selection is incomplete. Inspect the installation.');
+  }
+  if (selection !== undefined) {
+    config.codexExecutable = validateCodexExecutable(selection).path;
+    config.codexSelectionRevision = randomUUID();
+  } else if (clear) {
+    delete config.codexExecutable; delete config.codexSelectionRevision;
+  }
 
   const staging = mkdtempSync(join(appHome, '.council-stage-'));
   try {
@@ -109,7 +125,7 @@ function install(appHome, upgrade) {
       mkdirSync(dirname(path), { recursive: true });
       copyFileSync(origin, path);
     }
-    writeFileSync(join(prepared, 'config.json'), JSON.stringify({ node: process.execPath }, null, 2));
+    writeFileSync(join(prepared, 'config.json'), JSON.stringify(config, null, 2));
     const checksums = Object.fromEntries([...copies.map(([, file]) => file), 'config.json'].map(file => [file, hash(join(prepared, file))]));
     writeFileSync(join(prepared, receiptName), JSON.stringify({ owner, files: checksums }, null, 2));
 
@@ -167,17 +183,19 @@ try {
   const { values } = parseArgs({
     options: {
       'app-home': { type: 'string' }, shortcut: { type: 'boolean' }, menu: { type: 'boolean' }, layout: { type: 'string' },
-      upgrade: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }
+      upgrade: { type: 'boolean' }, 'codex-executable': { type: 'string' }, 'clear-codex-executable': { type: 'boolean' }, help: { type: 'boolean', short: 'h' }
     }
   });
   if (values.help) {
-    console.log('Usage: node herdr/install.js [--menu [--layout <name>]] [--shortcut] [--upgrade] [--app-home <directory>]');
+    console.log('Usage: node herdr/install.js [--menu [--layout <name>]] [--shortcut] [--upgrade] [--codex-executable <path> | --clear-codex-executable] [--app-home <directory>]');
     process.exit(0);
   }
   if (values.layout !== undefined && !values.menu) throw new Error('--layout requires --menu.');
+  if (values['codex-executable'] !== undefined && values['clear-codex-executable']) throw new Error('Choose a Codex executable or clear the selection, not both.');
   const appHome = resolve(values['app-home'] || process.env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app'));
   const addMenu = values.menu ? prepareMenu(appHome, values.layout) : null;
-  const { destination, backup } = install(appHome, values.upgrade);
+  mkdirSync(appHome, { recursive: true });
+  const { destination, backup } = withInstallLock(appHome, () => install(appHome, values.upgrade, values['codex-executable'], values['clear-codex-executable']));
   console.log(`Installed Council at ${destination}`);
   if (backup) console.log(`Previous installation archived at ${backup}`);
   if (addMenu) {

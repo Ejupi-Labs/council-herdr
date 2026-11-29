@@ -1,4 +1,5 @@
 import { readdirSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { appendEvent, eventFiles, isDirectory, readText } from './store-files.mjs';
 import { jobRecordProblem } from './job-record.mjs';
@@ -55,6 +56,19 @@ export class TeamStore {
     return { members, revision: files.length };
   }
 
+  // Resolve an existing roster event by content, without saving its private
+  // instructions into the job. A later role edit cannot alter this snapshot.
+  profileByDigest(id, digest) {
+    if (!/^[a-f0-9]{64}$/.test(digest ?? '')) throw new Error('Team role snapshot is invalid.');
+    const members=new Map();
+    for(const file of eventFiles(this.dir)) {
+      const profile=memberProfile(JSON.parse(readText(join(this.dir,file),16000)),members);
+      members.set(profile.id,profile);
+      if(profile.id===id && createHash('sha256').update(JSON.stringify(profile)).digest('hex')===digest) return profile;
+    }
+    throw new Error('The original Team role snapshot is unavailable.');
+  }
+
   set(input) {
     isDirectory(this.base, { create: true });
     isDirectory(this.dir, { create: true });
@@ -76,7 +90,7 @@ export class TeamStore {
         const job = JSON.parse(readText(join(directory, 'job.json'), 16 * 1024 * 1024));
         if (job?.$schema !== 'council.job/v1' || job.sessionId !== entry.name || !job.participant?.team) continue;
         const dispatchError = job.state === 'starting' && readText(join(directory, 'dispatch-error.json'), 64 * 1024);
-        const problem = jobRecordProblem(job, dispatchError);
+        const problem = jobRecordProblem(job, dispatchError, directory);
         const { participant, sessionId, state, deadlineAt, createdAt } = job;
         turns.push({ participant, sessionId, state: problem ? 'failed' : state, deadlineAt, createdAt,
           hasResult: state === 'completed' && !problem && Boolean(job.result?.artifactPath),
