@@ -243,6 +243,14 @@ test('delegate sends only the ID once and a lost receipt uses show on the same e
   assert.equal(calls[3].cwd, local.project);
 });
 
+test('an invalid Codex selection is a definite pre-reservation rejection', async () => {
+  const {work,calls}=harness([wire(fixtures.list),wire(fixtures.create),failure('invalid_codex_executable')]);
+  const screen=await detailScreen(work);await work.delegate(screen);
+  assert.match(screen.error,/invalid_codex_executable/);
+  assert.equal(work.delegationPending(screen),undefined);
+  assert.equal(operations(calls).filter(x=>x==='work-item delegate').length,1);
+});
+
 test('draft or unavailable reconciliation holds delegate until an explicit successful refresh', async () => {
   const { work, calls } = harness([
     wire(fixtures.list), wire(fixtures.create), new Error('Lost reply'), wire(fixtures.create),

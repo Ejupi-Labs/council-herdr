@@ -76,7 +76,7 @@ export class TeamStore {
         const job = JSON.parse(readText(join(directory, 'job.json'), 16 * 1024 * 1024));
         if (job?.$schema !== 'council.job/v1' || job.sessionId !== entry.name || !job.participant?.team) continue;
         const dispatchError = job.state === 'starting' && readText(join(directory, 'dispatch-error.json'), 64 * 1024);
-        const problem = jobRecordProblem(job, dispatchError);
+        const problem = jobRecordProblem(job, dispatchError, directory);
         const { participant, sessionId, state, deadlineAt, createdAt } = job;
         turns.push({ participant, sessionId, state: problem ? 'failed' : state, deadlineAt, createdAt,
           hasResult: state === 'completed' && !problem && Boolean(job.result?.artifactPath),

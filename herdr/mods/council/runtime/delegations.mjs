@@ -84,7 +84,7 @@ export function readDelegation(base, id, selected, lookupWorker) {
   if (!Number.isFinite(deadline)) throw new Error('Job record has no valid deadline.');
   const expired = jobExpired(job, now);
   const dispatch = readDispatchError(dir);
-  const problem = jobRecordProblem(job, dispatch?.error);
+  const problem = jobRecordProblem(job, dispatch?.error, dir);
   const status = stateOf(job, problem, expired, workerObservation);
   const task = field(job.task) ?? id;
   const participant = job.participant;

@@ -38,7 +38,15 @@ export function readDispatchError(dir) {
   }
 }
 
-export function jobRecordProblem(job, dispatchError) {
+export function jobRecordProblem(job, dispatchError, sessionDir) {
+  if (sessionDir) {
+    try {
+      const marker=readText(join(sessionDir,'.codex-native-binding'),128);
+      if ((job.codexBindingRequired || marker!==null) && (!job.codexBindingRequired || !job.codexBinding || marker!==createHash('sha256').update(JSON.stringify(job.codexBinding)).digest('hex'))) {
+        return {corrupt:true,error:'The pinned Codex selection is missing or damaged. Inspect the original attempt.'};
+      }
+    } catch { return {corrupt:true,error:'The pinned Codex selection cannot be verified. Inspect the original attempt.'}; }
+  } else if (job.codexBindingRequired && !job.codexBinding) return {corrupt:true,error:'The pinned Codex selection is missing. Inspect the original attempt.'};
   const workerClaimed = job.worker?.status === 'claimed' ||
     job.deliveryState !== 'planned' || job.state !== 'starting';
   if (dispatchError && !workerClaimed) {

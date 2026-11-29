@@ -2,8 +2,8 @@ import { Buffer } from 'buffer';
 import { createHash } from 'crypto';
 
 const states = new Set(['draft', 'in_progress', 'needs_attention', 'result_ready']);
-const typedErrors = new Set(['invalid_input', 'not_found', 'role_unavailable', 'conflict', 'integrity_error', 'storage_error']);
-const definiteRejections = new Set(['invalid_input', 'not_found', 'role_unavailable', 'conflict']);
+const typedErrors = new Set(['invalid_input', 'not_found', 'role_unavailable', 'conflict', 'integrity_error', 'storage_error', 'invalid_codex_executable']);
+const definiteRejections = new Set(['invalid_input', 'not_found', 'role_unavailable', 'conflict', 'invalid_codex_executable']);
 const lifecycleErrors = new Set(['revision_required', 'stale_evidence', 'invalid_transition', 'review_not_authorized']);
 export const lifecycleStates = ['open', 'in_review', 'closed'];
 export const workItemPriorities = ['none', 'low', 'medium', 'high', 'urgent'];
