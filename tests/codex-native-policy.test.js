@@ -120,6 +120,52 @@ test('a changed process or turn inside admission never exposes private content',
  }
 });
 
+test('a pinned acknowledgement requires the same process after submission and never replays uncertainty', {skip:process.platform!=='win32'}, async t=>{
+ const {app,project,exe,mod}=setup(t);assert.equal(run(['--app-home',app,'--codex-executable',exe],project).status,0);
+ const engine=join(mod,'engine'),{HerdrClient}=await import(pathToFileURL(join(engine,'lib/herdr.js')).href),
+  policy=await import(pathToFileURL(join(engine,'lib/codex-policy.js')).href),{JobManager}=await import(pathToFileURL(join(engine,'lib/jobs.js')).href),
+  {JobWorker}=await import(pathToFileURL(join(engine,'lib/job-worker.js')).href),{alignmentLabel,alignmentKey}=await import(pathToFileURL(join(engine,'herdr/mods/council/runtime/alignment.mjs')).href);
+ const binding=policy.readPolicy(policy.executingInstall(),project),team={id:'qa',agent:'codex',role:'Verifier',model:'',permission:'read',instructions:'',reportsTo:''};
+ const original={address:'t7',state:'live',reported:true,pid:44,created_ms:55,turn:2,status:{state:'done',app:'codex'}};
+ original.labels={[alignmentKey]:alignmentLabel(original,'aligned').split('=')[1]};
+ for(const mode of ['replaced','unavailable','ambiguous','throws','advanced']){
+  const client=new HerdrClient({cwd:project});let sends=0,launches=0,reads=0,waits=0,captures=0;
+  client.waitForAlignment=()=>({state:'aligned',turn:2,pid:44,createdMs:55});
+  client.get=()=>{reads++;if(sends===0)return {success:true,details:original};
+   if(mode==='replaced')return {success:true,details:{...original,pid:99,created_ms:101}};
+   if(mode==='unavailable')return {success:false,error:'not found'};
+   if(mode==='ambiguous')return {success:true,details:{address:'t7',state:'live',pid:44}};
+   if(mode==='throws')throw Error('readback failed');
+   return {success:true,details:{...original,turn:3,status:{state:'working',app:'codex'}}};};
+  client.exec=args=>args.includes('run')?(launches++,{success:true,stdout:JSON.stringify({address:'t7'})}):(sends++,{success:true,stdout:JSON.stringify({started:true,turn:2})});
+  client.wait=()=>{waits++;throw Error('must not wait')};client.captureTurn=()=>{captures++;throw Error('must not capture')};
+  if(mode==='advanced'){
+   const result=client.launchAgent({name:'team-check',agent:'codex',managedTeam:true,cwd:project,task:'private work',codexBinding:binding,onAdmission:({markAdmission})=>markAdmission()});
+   assert.equal(result.success,true);assert.equal(result.details.first_message.sent,true);assert.equal(sends,1);assert.equal(reads,3);continue;
+  }
+  const manager=new JobManager({cwd:project,workerLauncher:()=>({success:true,address:'t8'})}),sessionId=`ack-${mode}`;
+  assert.equal((await manager.startJob({sessionId,task:'private work',timeoutSec:120,agent:'codex',permission:'read',team,teamName:`team-${mode}`,codexBinding:binding})).success,true);
+  const dir=join(project,'.agent_workspace',sessionId),worker=new JobWorker({sessionDir:dir,herdr:client});
+  assert.equal((await worker.execute()).success,false);const saved=JSON.parse(readFileSync(join(dir,'job.json')));
+  assert.equal(saved.state,'uncertain');assert.equal(saved.deliveryState,'uncertain');assert.equal(saved.privateDelivery.state,'admitted');
+  assert.deepEqual(saved.participant.identity,{pid:44,createdMs:55});assert.equal(reads,3);assert.equal(sends,1);assert.equal(waits,0);assert.equal(captures,0);
+  assert.equal((await new JobWorker({sessionDir:dir,herdr:client}).execute()).success,false);assert.equal(launches,1);assert.equal(sends,1);assert.equal(waits,0);assert.equal(captures,0);
+ }
+});
+
+test('a deadline reached after submission leaves the pinned delivery uncertain', async()=>{
+ const {HerdrClient}=await import('../lib/herdr.js'),{alignmentLabel,alignmentKey}=await import('../herdr/mods/council/runtime/alignment.mjs');
+ const terminal={address:'t7',state:'live',reported:true,pid:44,created_ms:55,turn:2,status:{state:'done',app:'codex'}};
+ terminal.labels={[alignmentKey]:alignmentLabel(terminal,'aligned').split('=')[1]};
+ const client=new HerdrClient();let now=1000,reads=0,sends=0;const originalNow=Date.now;
+ try{
+  Date.now=()=>now;client.get=()=>{reads++;return {success:true,details:terminal}};
+  client.exec=()=>{sends++;now=1100;return {success:true,stdout:JSON.stringify({started:true,turn:2})}};
+  const result=client.send('t7','private',{timeout:100,expectedTurn:2,expectedProcess:{pid:44,createdMs:55},boundary:fn=>fn(),admit:(_t,mark)=>mark()});
+  assert.equal(result.success,false);assert.equal(result.attempted,true);assert.equal(sends,1);assert.equal(reads,2);
+ }finally{Date.now=originalNow}
+});
+
 test('work-item dispatch refuses a role changed after preflight', {skip:process.platform!=='win32'}, async t=>{
  const {app,project,exe,mod}=setup(t);assert.equal(run(['--app-home',app,'--codex-executable',exe],project).status,0);
  const engine=join(mod,'engine'),{TeamStore}=await import(pathToFileURL(join(engine,'herdr/mods/council/runtime/team.mjs')).href),
