@@ -222,6 +222,8 @@ The Claude Code marketplace exposes `council@council`. Its MCP entry uses `${CLA
 
 Run `npm test`, `node bin/council.js doctor`, and `herdr-app check herdr/mods/council`. The repository workflow runs the Node tests on Windows, macOS and Linux. Desktop visuals and the isolated gallery install were checked on Windows with Herdr Desktop 0.1.16. Screenshots use sample polls and terminal fixtures.
 
+See [Herdr Desktop test evidence](docs/desktop-test-evidence.md) for the verified Workspace flows, runtime versions and platform-specific limits.
+
 The independent suites cover proposal handoffs, direct ballots, provisional evidence, terminal ownership, delivery, reconnect and startup timing. Earlier live checks used terminal fixtures for asynchronous CLI and MCP reconnect. The reliability milestone also exercised a live read-only Codex task. [Owner acceptance](docs/owner-brief.md) · [Async delegation review](docs/next-increment-review.md) · [Reliability review](docs/independent-review.md)
 
 ## Gallery package
