@@ -22,6 +22,14 @@ export function computeFingerprint(options = {}, workflow = null) {
   return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
 }
 
+// This tag is part of the saved idempotency value, independent of the launch
+// binding and its sidecar. Legacy/default fingerprints remain unchanged.
+export const pinnedFingerprintPrefix = 'native-codex-v1:';
+export function matchesFingerprint(saved, expected, task) {
+  const exactTask=task===undefined ? null : createHash('sha256').update(String(task),'utf8').digest('hex');
+  return saved === expected || saved === pinnedFingerprintPrefix + expected || (exactTask!==null && saved === pinnedFingerprintPrefix + expected + ':' + exactTask);
+}
+
 export function isJobRecord(job) {
   return Boolean(job && typeof job === 'object' && job.$schema === 'council.job/v1');
 }
@@ -39,14 +47,15 @@ export function readDispatchError(dir) {
 }
 
 export function jobRecordProblem(job, dispatchError, sessionDir) {
+  const pinned=(typeof job.fingerprint==='string' && job.fingerprint.startsWith(pinnedFingerprintPrefix)) || Object.hasOwn(job,'privateSource');
   if (sessionDir) {
     try {
       const marker=readText(join(sessionDir,'.codex-native-binding'),128);
-      if ((job.codexBindingRequired || marker!==null) && (!job.codexBindingRequired || !job.codexBinding || marker!==createHash('sha256').update(JSON.stringify(job.codexBinding)).digest('hex'))) {
+      if ((pinned || job.codexBindingRequired || marker!==null) && (!job.codexBindingRequired || !job.codexBinding || marker!==createHash('sha256').update(JSON.stringify(job.codexBinding)).digest('hex'))) {
         return {corrupt:true,error:'The pinned Codex selection is missing or damaged. Inspect the original attempt.'};
       }
     } catch { return {corrupt:true,error:'The pinned Codex selection cannot be verified. Inspect the original attempt.'}; }
-  } else if (job.codexBindingRequired && !job.codexBinding) return {corrupt:true,error:'The pinned Codex selection is missing. Inspect the original attempt.'};
+  } else if ((pinned || job.codexBindingRequired) && (!job.codexBindingRequired || !job.codexBinding)) return {corrupt:true,error:'The pinned Codex selection is missing. Inspect the original attempt.'};
   const workerClaimed = job.worker?.status === 'claimed' ||
     job.deliveryState !== 'planned' || job.state !== 'starting';
   if (dispatchError && !workerClaimed) {

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { jobTimeline, readProgress } from './activity-log.mjs';
-import { computeFingerprint, isJobRecord, jobExpired, jobInterruption, jobRecordProblem, jobRecovery, readDispatchError } from './job-record.mjs';
+import { computeFingerprint, matchesFingerprint, isJobRecord, jobExpired, jobInterruption, jobRecordProblem, jobRecovery, readDispatchError } from './job-record.mjs';
 import { isDirectory, isFile, readText } from './store-files.mjs';
 import { observeWorker, sameActiveWorker } from './worker-observation.mjs';
 
@@ -54,15 +54,16 @@ export function matchesDesktopTask(base, { sessionId, member, mode = 'delegate',
   if (!isDirectory(base) || !isDirectory(dir)) return false;
   const job = readJob(dir, sessionId);
   if (!job || job.mode !== mode) return false;
+  if (jobRecordProblem(job, readDispatchError(dir)?.error, dir)) return false;
   if (mode !== 'delegate') {
     return Boolean(!member && job.workflow && workflow &&
-      job.fingerprint === computeFingerprint({ mode, task, timeoutSec, agent, permission, keepTerminals }, workflow));
+      matchesFingerprint(job.fingerprint, computeFingerprint({ mode, task, timeoutSec, agent, permission, keepTerminals }, workflow)));
   }
   if (job.participant?.ownership !== (adopt ? 'borrowed' : 'owned')) return false;
   const profile = job.participant.team;
   if ((profile?.id ?? null) !== (member ?? null)) return false;
-  return job.fingerprint === computeFingerprint({ task, timeoutSec, adopt, agent: profile?.agent ?? agent,
-    permission: profile?.permission ?? permission, keepTerminals, team: profile });
+  return matchesFingerprint(job.fingerprint, computeFingerprint({ task, timeoutSec, adopt, agent: profile?.agent ?? agent,
+    permission: profile?.permission ?? permission, keepTerminals, team: profile }),task);
 }
 
 export function readDelegation(base, id, selected, lookupWorker) {

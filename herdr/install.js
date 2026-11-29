@@ -39,6 +39,7 @@ const files = [
 const engineFiles = [
   'package.json', 'bin/council.js',
   ...readdirSync(join(repo, 'lib')).filter(name => name.endsWith('.js')).map(name => `lib/${name}`),
+  'lib/private-handoff-broker.ps1',
   ...readdirSync(join(repo, 'skills'), { withFileTypes: true }).filter(entry => entry.isDirectory())
     .map(entry => `skills/${entry.name}/SKILL.md`),
   ...files.filter(file => file.startsWith('runtime/')).map(file => `herdr/mods/council/${file}`)
