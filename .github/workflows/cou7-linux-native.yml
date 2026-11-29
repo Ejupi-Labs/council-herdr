@@ -1,7 +1,6 @@
 name: COU-7 isolated Linux native probe
 on:
-  push:
-    branches: [codex/cou-7-linux-native-probe]
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:

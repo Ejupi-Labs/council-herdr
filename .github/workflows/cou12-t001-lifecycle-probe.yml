@@ -1,7 +1,6 @@
 name: COU-12 isolated lifecycle reconnaissance
 on:
-  push:
-    branches: [codex/cou-12-t001-lifecycle-probe]
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
@@ -12,7 +11,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: '24'

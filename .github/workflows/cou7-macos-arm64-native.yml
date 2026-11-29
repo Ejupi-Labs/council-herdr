@@ -1,7 +1,6 @@
 name: COU-7 isolated macOS arm64 native probe
 on:
-  push:
-    branches: [codex/cou-7-macos-arm64-probe]
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
