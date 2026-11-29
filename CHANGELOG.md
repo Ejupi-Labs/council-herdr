@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Workspace now tracks work items from acceptance criteria and role assignment through triage, delegation, review and a recorded decision. Reopening an item preserves earlier attempts and their evidence.
+- Work-item reviews freeze the output being reviewed. Operators can return work for changes, inspect dissent, or close an eligible review with an accountable role and next action.
+- Workspace includes keyboard-accessible readers for saved results and frozen output. Its navigation uses the Council round-table mark and Ejupi Labs icons.
+- On Windows, managed Codex Team roles can use a selected native executable. The Team call records the original session for recovery when delivery is uncertain.
+
 ## 3.7.1
 
 - Start agents through Windows batch launchers with a single-line readiness notice.

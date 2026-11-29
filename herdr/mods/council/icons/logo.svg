@@ -1,7 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-  <rect x="1" y="1" width="38" height="38" rx="10" fill="#211945" stroke="#705bb2"/>
-  <path d="M26 12h3a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-2v4l-5-4h-5a4 4 0 0 1-4-4v-1" fill="#6d58bf"/>
-  <path d="M22 8h-9a5 5 0 0 0-5 5v8a5 5 0 0 0 5 5h1v4l5-4h3a5 5 0 0 0 5-5v-8a5 5 0 0 0-5-5Z" fill="#b7a6ff"/>
-  <path d="M13 19v-2m4 2v-4m4 4v-6" stroke="#2c2054" stroke-width="1.8" stroke-linecap="round"/>
-  <circle cx="31" cy="9" r="3" fill="#a1f2d0" stroke="#211945" stroke-width="1.2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60">
+  <title>Council</title>
+  <rect x="0.75" y="0.75" width="58.5" height="58.5" rx="13" fill="#17132b" stroke="#7866ba" stroke-width="1.5"/>
+  <g fill="#dfff5e" transform="translate(6 6)">
+    <path fill-rule="evenodd" d="M24 15a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm0 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/>
+    <path d="M17.8 5h12.4a1.8 1.8 0 0 1 1.65 2.52l-2 4.58a1.6 1.6 0 0 1-1.47.96h-8.76a1.6 1.6 0 0 1-1.47-.96l-2-4.58A1.8 1.8 0 0 1 17.8 5Z"/>
+    <path d="m5.56 29.63 5.77-.89a1.7 1.7 0 0 1 1.67.77l4.68 7.25a1.65 1.65 0 0 1-.12 1.95l-3.48 4.19a1.8 1.8 0 0 1-2.89-.15L4.33 32.4a1.8 1.8 0 0 1 1.23-2.77Z"/>
+    <path d="m42.44 29.63-5.77-.89a1.7 1.7 0 0 0-1.67.77l-4.68 7.25a1.65 1.65 0 0 0 .12 1.95l3.48 4.19a1.8 1.8 0 0 0 2.89-.15l6.86-10.35a1.8 1.8 0 0 0-1.23-2.77Z"/>
+  </g>
 </svg>

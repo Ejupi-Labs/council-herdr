@@ -1,7 +1,7 @@
 {
   "name": "council-herdr",
   "version": "3.7.1",
-  "description": "Run, schedule, and review agent workflows in Herdr Desktop, the Council CLI, and MCP.",
+  "description": "Manage work items, delegate to agent teams and review their results in Herdr Desktop, the CLI and MCP.",
   "type": "module",
   "main": "bin/council.js",
   "bin": {
@@ -14,7 +14,7 @@
     "skills/",
     "commands/",
     "rules/",
-    "docs/",
+    "CHANGELOG.md",
     "PLAN.md",
     "herdr/install.js",
     "herdr/install-menu.js",

@@ -2,7 +2,7 @@
 
 ## Product and baseline
 
-The accepted [product brief](../../docs/herdr-project-product-brief.md) places link-and-post after the local decision lifecycle. It assigns local decisions to Council and title, planning state, priority and human assignees to Plane. The accepted COU-8 tree provides typed lifecycle state, current revision and integrity signals. Publishing a comment keeps this ownership boundary.
+The accepted [product brief](https://github.com/Ejupi-Labs/council-herdr/blob/ad2933c2ab69478e3fd2c85514815531a029be99/docs/herdr-project-product-brief.md) places link-and-post after the local decision lifecycle. It assigns local decisions to Council and title, planning state, priority and human assignees to Plane. The accepted COU-8 tree provides typed lifecycle state, current revision and integrity signals. Publishing a comment keeps this ownership boundary.
 
 ## Observations on the configured local instance
 

@@ -5,7 +5,7 @@
 - **Baseline** COU-8 merge `58ae01470347a04d59008308f8f0f953485360d3`
 - **Status** Frozen implementation contract, release gated by the evidence in [Acceptance](test-plan.md)
 
-[Product decision](../../docs/herdr-project-product-brief.md) · [Implementation plan](plan.md) · [Interfaces](contracts/interfaces.md) · [Workspace](contracts/workspace.md) · [Provider protocol](contracts/providers.md)
+[Product decision](https://github.com/Ejupi-Labs/council-herdr/blob/ad2933c2ab69478e3fd2c85514815531a029be99/docs/herdr-project-product-brief.md) · [Implementation plan](plan.md) · [Interfaces](contracts/interfaces.md) · [Workspace](contracts/workspace.md) · [Provider protocol](contracts/providers.md)
 
 ## User stories
 

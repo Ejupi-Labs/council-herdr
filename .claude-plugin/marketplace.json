@@ -2,13 +2,13 @@
   "name": "council",
   "owner": { "name": "Ejupi-Labs" },
   "metadata": {
-    "description": "Council workflows for delegation and review through Herdr."
+    "description": "Council for agent teams working in Herdr Desktop."
   },
   "plugins": [
     {
       "name": "council",
       "source": "./",
-      "description": "Herdr-native delegation, proposal handoffs, and independent review."
+      "description": "Delegate work to named roles, recover saved handoffs and review proposals in Herdr."
     }
   ]
 }

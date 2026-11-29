@@ -1,42 +1,33 @@
-# Council
+# Council for Herdr
 
-Council is a native collaboration panel for an active Herdr workspace. Ask its agents a question, see their responses and reasoning, and copy the decision as a handoff. Follow asynchronous delegations and open saved formal reviews in the same window.
+Council gives a Herdr project a work queue, a roster of agent roles and a record of the team's decisions. Open **Council** in the sidebar to create work, delegate it to a role and return to the same item when the result is ready.
 
-![Council in Herdr Desktop showing vote totals and agent responses](preview.png)
+[![Work items in the native Council Workspace](preview.png)](preview.png)
 
-## What you see
+## Open the workspace
 
-The **Council** sidebar menu opens **Workspace**, **Polls**, **Delegations**, **Schedules**, **Debate**, **Reviews**, and **Team**. Record lists can include projects from all open spaces on the current machine. Details use side-by-side cards on wider windows and stack on narrower windows.
+- **Workspace → Work items** shows criteria, priority, blockers and the responsible role. From an item, open its delegation, review a frozen handoff, return it for changes or close it with a decision and next action. History keeps earlier attempts after reopening.
+- **Team** configures agent roles, project access and reporting lines. **Call member** launches a turn with the selected member's settings.
+- **Delegations** follows delivery, deadlines, terminal output and shutdown. **Schedules** opens one-time and recurring workflows.
+- **Polls** accepts listed options, free responses or both. Choose the invitees or open without recipients. **Debate** can turn a thread into a poll or close it with a decision, owner and next step. **Reviews** shows the formal verdict, dissent and how each ballot matches its proposal.
 
-**Workspace** follows the focused terminal's folder on the space's machine. You can pin a folder in a space that contains multiple projects. Runs links to Council jobs and pending decisions. Plan reads stable headings, task checkboxes and dependencies from an optional `PLAN.md`. Changes shows Git paths, worktrees and recent commits. Delegations show recorded milestones, reported updates and links between related Team calls. Add updates in a run detail or with the activity CLI/MCP tools.
+Workspace follows the selected project on its machine. **Runs**, **Plan** and **Changes** show its active jobs, optional `PLAN.md` dependencies and Git activity. Reopening a delegation reads the original session.
 
-## How it behaves
+## Install the sidebar menu
 
-Click **Council** and choose a section with the mouse or arrow keys and Enter. Esc dismisses the menu. The optional Shift+F8 binding and the Herdr mod-open command also open Council. Drag the header to move the window. In Polls, create a poll with listed options, free responses, or both. Search by question or poll ID. Options can be added while the poll is open, and the same voter can revise a response. Closing freezes the options, responses and roster and can record the next step. Copy results or the decision to use in a handoff.
-
-In Participants, track an agent, copy an invitation scoped to its voter ID, or open its terminal. Live terminal labels are Idle, Working, Done, and Needs you. They use Herdr's idle, working, done, and blocked colors. A missing live terminal shows Terminal unavailable. Response states are Pending, Responded, and No response after closing. The poll still counts responses from outside the roster. Reviews shows submitted direct ballots while the session runs, followed by the saved verdict, formal quorum, invalid or missing ballots, and dissent.
-
-In the poll and debate forms, choose agents under **Invite agents**. Each row shows the terminal address, its project folder and live status. The form starts with no recipients selected. Delivery runs in Herdr and follows agent readiness for up to 15 minutes. Reopening Council in that space resumes the saved queue within the original window. The open item shows delivery status and flags uncertain deliveries for manual inspection. Debate rooms accept replies from Desktop, the bundled CLI, and MCP. Debate also follows Council and review sessions as threads, with a link to the formal tally and verdict.
-
-**Create poll** opens an editable form from a debate and links the two records in the same project. **Close with decision** saves a decision, an owner, and a next step, then closes the discussion to replies and pending invitations. The decision card is copyable. Formal ballots show their match to the proposal digest for their round next to the vote and score.
-
-Delegations reads asynchronous jobs started in the project from CLI or MCP. Filter for Active, Needs attention, or Ready. A detail shows the assigned terminal, acknowledgement, remaining time, recorded wait event, and any error. The Terminal capture card appears alongside the delivery record. It can copy saved output and the path to the full capture. Opening a live terminal leaves the panel visible. An elapsed deadline or uncertain delivery is shown even when a worker has saved no result.
-
-In **Delegations**, select **Start workflow** to delegate to one agent, convene a council, start a review or debate, distribute parallel assignments, or run an ordered pipeline. Select **Schedules** to schedule any of these workflows and inspect individual occurrences. A completed review offers **Refresh tally** and, when its proposal is available, **Start next round**. In **Team**, **Call member** starts a turn with the member's saved agent, model and project access. The Team tab links to the latest turn.
-
-## Built from
-
-`mods/council/mod.json` registers the dashboard window. `navigation.js` draws the native sidebar launcher and popup. `poll-view.js` renders the tally and roster, `poll-text.js` formats invitations and summaries, and `discussion-view.js` draws the debate thread. Herdr supplies project folders from `spaces()` and `panes()`, the live roster from `agents()`, and navigation through `agent.focus`.
-
-The window runs `runtime/council.mjs desktop <action>` through `herdr.exec` in the selected project directory on its machine. The helper reads Council session records and stores poll and team data inside `.agent_workspace/`. Delegations reads `job.json` and its dispatch record with the same checks as the CLI. The CLI and MCP import the same stores. Run the bundled poll CLI directly from the target project directory:
+Open Herdr Desktop once and install Node.js 20 or newer. From the Council checkout:
 
 ```bash
-node /path/to/herdr-app/mods/council/runtime/council.mjs poll help
+node herdr/install.js --menu --shortcut
 ```
 
-From the repository, run `node herdr/install.js --menu --shortcut`. The installer includes the Council execution engine, records the Node executable, and adds the launcher to a personal layout. For a manual Gallery copy, add `"cli": "/absolute/path/to/bin/council.js"` to the mod's `config.json` to enable native task launches. When the selected layout is shipped with Herdr, choose the `council-<name>` copy printed by the installer.
+The installer bundles the execution engine and records the Node executable. If it clones a built-in layout, select the personal `council-<name>` layout printed at the end. Click **Council** under the Herdr logo. **Shift+F8** and `herdr-app do mod.open --name council` open the same window. [Setup, upgrades and agent readiness](https://github.com/Ejupi-Labs/council-herdr#install)
 
-For a manual Gallery installation, copy the complete `mods/council/` directory, including `runtime/` and `icons/`, into the Herdr app home's `mods/`. In a personal layout, insert this block after the workspace brand in the sidebar column. Use Herdr's layout clone command first if your layout ships with Herdr.
+### Manual mod copy
+
+1. Copy the complete `mods/council/` directory from this package into the Herdr app home's `mods/`. Keep `runtime/` and `icons/` with the mod.
+2. For local task launches, set `cli` in the installed mod's `config.json` to the absolute path of a current Council checkout's `bin/council.js`. If Node is outside Herdr's PATH, also set `node` to its absolute executable path.
+3. Add this block after the workspace brand in the sidebar column of a personal layout. Clone a built-in layout first. Merge the optional `keys.json` binding if Shift+F8 is free.
 
 ```json
 {
@@ -47,21 +38,8 @@ For a manual Gallery installation, copy the complete `mods/council/` directory, 
 }
 ```
 
-Merge `keys.json` if Shift+F8 is free. You can also open the window with `herdr-app do mod.open --name council`.
+On a paired machine, use the managed installer on the peer and make Node available to its core. Project records live in `.agent_workspace/` on that machine and require a filesystem that supports hard links. Terminal actions use the project's core. Copy actions use the Desktop clipboard.
 
-## Watch out
+## Check the installation
 
-- Use Herdr Desktop with Node.js 20 or newer. The bundled runtime works independently of the checkout. For a manual copy, Node must be on Herdr's PATH or named in the installed mod's optional `config.json` as `{"node":"/absolute/path/to/node"}`.
-- For a paired space, install Council on the peer. The helper resolves the peer's Herdr app home and uses its configured engine. Put Node on the peer core's PATH when using a custom app home. Refresh runs every five seconds. The project filesystem must support hard links.
-- The mod uses the project machine's filesystem, Node process, and Herdr terminal delivery. The clipboard belongs to the Desktop window. Poll and debate participants use addresses on their own core and need project write access to post.
-- The editor supports up to 20 options and 32 tracked agents. The installed mod identifier is `council`.
-
-## Done when
-
-- `herdr-app check mods/council` passes and the manually copied bundle opens in a local space with Node on PATH.
-- The Council sidebar menu opens each destination with a click or the keyboard, with one dashboard window.
-- A mixed poll shows a listed vote and a free response from the CLI. A response saved in the panel appears in the CLI.
-- Tracking an existing agent shows it as pending until a response arrives under its terminal address. Untracking keeps its response in the results.
-- An added option appears in results. A closed poll shows its decision and refuses further changes.
-- A saved provisional review is labeled provisional and its missing direct votes remain missing.
-- A delegated task shows its acknowledged delivery and saved terminal capture. Uncertain delivery and expired sessions remain visible under Needs attention.
+Run `herdr-app check mods/council` from the package directory. Open **Council → Workspace** in a project, create a Team role, then create a work item with that role. Reopen the item from the queue to verify that the project, criteria and owner were saved.

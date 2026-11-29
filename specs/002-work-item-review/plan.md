@@ -20,7 +20,7 @@
 
 ## Constitution Check
 
-The [repository instructions](../../AGENTS.md) and [owner brief](../../docs/owner-brief.md) govern all work. The design keeps execution in Herdr, preserves uncertain delivery and the original deadline, and reuses Team behavior. Formal acceptance keeps the exact author artifact and existing direct ballot and completed-turn checks. Screen evidence remains a handoff or informational finding. The explicit operator decision is distinct from the worker, tally and formal verdict. Plan, tests and reviews classify live and simulated evidence separately. No additional agent launches are in scope for authoring or verification without explicit assignment.
+The [repository instructions](../../AGENTS.md) and [owner brief](https://github.com/Ejupi-Labs/council-herdr/blob/ad2933c2ab69478e3fd2c85514815531a029be99/docs/owner-brief.md) govern all work. The design keeps execution in Herdr, preserves uncertain delivery and the original deadline, and reuses Team behavior. Formal acceptance keeps the exact author artifact and existing direct ballot and completed-turn checks. Screen evidence remains a handoff or informational finding. The explicit operator decision is distinct from the worker, tally and formal verdict. Plan, tests and reviews classify live and simulated evidence separately. No additional agent launches are in scope for authoring or verification without explicit assignment.
 
 ## Design Artifacts
 

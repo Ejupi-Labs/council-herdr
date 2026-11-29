@@ -3,7 +3,7 @@
 - **Feature branch** `codex/002-work-item-review`
 - **Date** 2026-11-28
 - **Status** Ready for implementation
-- **Decision record** COU-8 and the [accepted product roadmap](../../docs/herdr-project-product-brief.md)
+- **Decision record** COU-8 and the [accepted product roadmap](https://github.com/Ejupi-Labs/council-herdr/blob/ad2933c2ab69478e3fd2c85514815531a029be99/docs/herdr-project-product-brief.md)
 - **Baseline** Work items in Council and Herdr Workspace at `bd4a7c6272cc43c82defa4739a0aa668b3115ea1`
 
 ## User Scenarios & Testing

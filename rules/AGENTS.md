@@ -10,4 +10,4 @@ Council runs six workflows through Herdr. Use `delegate` for one specialist, `co
 6. Persist provisional reports, evidence and next actions under `validation/`. Promote approved reports only after validation. Mechanical checks are not signatures or agent endorsements; checksums do not establish authorship.
 7. Default to read permissions. If a sandbox lacks `hc` or direct writes, collect its final response rather than bypassing permissions.
 
-For development acceptance and file ownership read `docs/owner-brief.md`. Host configuration files alone do not establish automatic discovery or live compatibility.
+For development acceptance and task assignments, consult the [Council feature specifications](https://github.com/Ejupi-Labs/council-herdr/tree/main/specs). Verify host tool discovery from the target agent's session.

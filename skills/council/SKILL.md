@@ -56,7 +56,7 @@ Set `--timeout` or MCP `timeoutSec` to cover the entire job when the default of 
 
 Use `council alignment check <address>` to request a neutral readiness turn. `state` shows the status of the receipt and `request.status` shows what happened to the notice. For `deferred_busy`, wait for `idle` or `done` and check again. For `sent`, read the receipt status after the readiness turn. For `uncertain`, inspect the terminal before sending another notice. For `failed` or `unavailable`, inspect the error and verify the target session. Keep task details and poll or debate IDs withheld until `aligned` is recorded.
 
-For authorized project setup, preview `council alignment setup --host <codex|claude|junie|opencode|antigravity> --project <absolute-directory>` and add `--apply` to install. For other hosts, use their plugin or MCP setup with the matching Council skill. Reload the host integration and request a receipt from that terminal. See `docs/alignment.md` in the Council installation for host details.
+For authorized project setup, preview `council alignment setup --host <codex|claude|junie|opencode|antigravity> --project <absolute-directory>` and add `--apply` to install. For other hosts, use their plugin or MCP setup with the matching Council skill. Reload the host integration and request a receipt from that terminal. For manual stdio setup, see [Agent setup](https://github.com/Ejupi-Labs/council-herdr#agent-setup).
 
 ## Respond to an alignment check
 

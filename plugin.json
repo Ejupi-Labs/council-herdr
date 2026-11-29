@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "council",
   "version": "3.7.1",
-  "description": "Council for Herdr with verified agent readiness, bounded delegation, independent review, and Desktop polls and debates.",
+  "description": "Manage work items, call agent roles and review saved handoffs with Council in Herdr Desktop.",
   "author": { "name": "Ejupi-Labs" },
   "license": "MIT",
   "keywords": [

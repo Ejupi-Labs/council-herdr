@@ -6,7 +6,7 @@
 
 **Status** Proposed for independent specification review
 
-**Product authority** COU-6 decision `7a1b7ce3-4c6b-4189-baa1-7538136844f4` and acceptance matrix `d3c1d24b-5d61-4f4b-abae-ab85408c8fb2`. The [accepted product brief](../../docs/herdr-project-product-brief.md#secret-handoff-design) sets the broader roadmap.
+**Product authority** COU-6 decision `7a1b7ce3-4c6b-4189-baa1-7538136844f4` and acceptance matrix `d3c1d24b-5d61-4f4b-abae-ab85408c8fb2`. The [accepted product brief](https://github.com/Ejupi-Labs/council-herdr/blob/ad2933c2ab69478e3fd2c85514815531a029be99/docs/herdr-project-product-brief.md#secret-handoff-design) sets the broader roadmap.
 
 ## User scenarios and testing
 

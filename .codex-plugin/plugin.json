@@ -1,7 +1,7 @@
 {
   "name": "council",
   "version": "3.7.1",
-  "description": "Herdr-native multi-agent Council plugin for OpenAI Codex.",
+  "description": "Use Codex with Council in Herdr to delegate work to named roles, recover results and review proposals.",
   "author": { "name": "Ejupi-Labs" },
   "license": "MIT",
   "skills": "./skills/",

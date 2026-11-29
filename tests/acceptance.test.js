@@ -1,5 +1,4 @@
-// Reviewer-owned acceptance regressions (docs/independent-review.md, owner
-// contracts in docs/owner-brief.md). Encodes the direct-only authorization
+// These reviewer-owned tests exercise the direct-only authorization
 // decision as reproducible node:test cases over temp dirs: 18 orchestrator
 // scenarios (council/review x 9), 6 delegate scenarios, the real `hc`
 // wait payload shapes captured from the installed CLI, the `--children all`

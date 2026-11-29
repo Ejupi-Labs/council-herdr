@@ -22,7 +22,7 @@ Add a project-scoped work-item record and an immutable intent ahead of the exist
 
 ## Constitution Check
 
-The repository's [instructions](../../AGENTS.md) and [owner brief](../../docs/owner-brief.md) govern execution. Gates checked before and after design:
+The repository's [instructions](../../AGENTS.md) and [owner brief](https://github.com/Ejupi-Labs/council-herdr/blob/ad2933c2ab69478e3fd2c85514815531a029be99/docs/owner-brief.md) govern execution. Gates checked before and after design:
 
 - Herdr owns execution and terminal visibility. Work items introduce no worker, send command or terminal cleanup.
 - Team assignment is explicit. Existing permission, launch ownership, wait reason and deadline rules remain authoritative.
