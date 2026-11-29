@@ -1,0 +1,27 @@
+name: COU-12 isolated lifecycle reconnaissance
+on:
+  push:
+    branches: [codex/cou-12-t001-lifecycle-probe]
+permissions:
+  contents: read
+jobs:
+  prerequisites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Probe user manager and native process identity
+        shell: bash
+        run: bash .github/cou12-probe/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cou12-runner-prerequisites
+          path: ${{ runner.temp }}/cou12-evidence
+          retention-days: 3
