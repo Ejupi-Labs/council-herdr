@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { jobTimeline, readProgress } from './activity-log.mjs';
 import { computeFingerprint, matchesFingerprint, isJobRecord, jobExpired, jobInterruption, jobRecordProblem, jobRecovery, readDispatchError } from './job-record.mjs';
 import { isDirectory, isFile, readText } from './store-files.mjs';
@@ -48,13 +49,19 @@ function readJob(dir, id) {
   return job;
 }
 
-export function matchesDesktopTask(base, { sessionId, member, mode = 'delegate', task, timeoutSec, adopt, agent, permission, keepTerminals, workflow }) {
+export function matchesDesktopTask(base, { sessionId, member, mode = 'delegate', task, taskSha256, profileSha256, timeoutSec, adopt, agent, permission, keepTerminals, workflow }) {
   if (typeof sessionId !== 'string' || !/^[a-z][a-z0-9-]{0,79}$/.test(sessionId)) return false;
   const dir = join(base, sessionId);
   if (!isDirectory(base) || !isDirectory(dir)) return false;
   const job = readJob(dir, sessionId);
   if (!job || job.mode !== mode) return false;
   if (jobRecordProblem(job, readDispatchError(dir)?.error, dir)) return false;
+  if(taskSha256!==undefined || profileSha256!==undefined) {
+    if(mode!=='delegate' || !member || !/^[a-f0-9]{64}$/.test(taskSha256 ?? '') || !/^[a-f0-9]{64}$/.test(profileSha256 ?? '') || job.participant?.ownership!=='owned' || job.participant?.team?.id!==member || job.timeoutSec!==timeoutSec)return false;
+    const taskDigest=job.privateSource?.kind==='team-call' ? job.fingerprint?.split(':').at(-1) : typeof job.task==='string' ? createHash('sha256').update(job.task,'utf8').digest('hex') : null;
+    const roleDigest=job.privateSource?.teamSha256 ?? createHash('sha256').update(JSON.stringify(job.participant.team)).digest('hex');
+    return taskDigest===taskSha256 && roleDigest===profileSha256;
+  }
   if (mode !== 'delegate') {
     return Boolean(!member && job.workflow && workflow &&
       matchesFingerprint(job.fingerprint, computeFingerprint({ mode, task, timeoutSec, agent, permission, keepTerminals }, workflow)));

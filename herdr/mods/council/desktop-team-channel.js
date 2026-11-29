@@ -1,0 +1,27 @@
+import { createHash } from 'crypto';
+
+const sha=value=>createHash('sha256').update(value).digest('hex');
+export function teamProfileDigest(profile) {
+  const p={id:profile.id,agent:profile.agent,role:profile.role,model:profile.model ?? '',permission:profile.permission ?? 'read',instructions:profile.instructions ?? '',reportsTo:profile.reportsTo ?? ''};
+  return sha(JSON.stringify(p));
+}
+export function privateTeamRequest(params) {
+  const task=typeof params.task==='string'?params.task.trim():'';
+  const timeoutSec=Number(params.timeout);
+  if(!task || task.length>12000 || !Number.isSafeInteger(timeoutSec) || timeoutSec<1 || !Number.isFinite(new Date(Date.now()+timeoutSec*1000).getTime()))throw Error('Enter a task and a valid deadline.');
+  if(!params.memberProfile || params.memberProfile.id!==params.member)throw Error('Refresh the Team roster before calling this member.');
+  return {task,receipt:{sessionId:params.sessionId,member:params.member,mode:'delegate',timeoutSec,taskSha256:sha(task),profileSha256:teamProfileDigest(params.memberProfile)}};
+}
+export async function submitPrivateTeam(params,{start,post,match,onPrepared}) {
+  const {task,receipt}=privateTeamRequest(params);onPrepared?.(receipt);
+  let reason='The launcher returned no acknowledgement.';
+  try {
+    const relay=await start(receipt);
+    const response=await post(relay,task);
+    if(response?.success===true && response.sessionId===receipt.sessionId)return receipt.sessionId;
+    reason='The original Team session could not be confirmed.';
+    if(response?.success===false && response.sessionId!==receipt.sessionId)throw Object.assign(Error(reason),{definite:true});
+  } catch(error) {if(error?.definite)throw error;reason='The original Team session could not be confirmed.';}
+  try {if((await match(receipt))?.matches===true)return receipt.sessionId}catch{}
+  throw Error(`${reason} Inspect session ${receipt.sessionId} in Delegations; do not resend this task.`);
+}

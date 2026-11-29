@@ -8,6 +8,7 @@ import { delegationStatus, delegationView } from './delegation-view.js';
 import { agentName, ballotBody, discussionView } from './discussion-view.js';
 import { launcher, menu, sections } from './navigation.js';
 import { submitTask, taskFormDefaults, taskFormValues } from './task-launch.js';
+import { submitPrivateTeam } from './desktop-team-channel.js';
 import { refreshFormalTally, startFormalRound } from './round-actions.js';
 import { newSchedule, renderSchedules, changeSchedule } from './schedule-view.js';
 import { hostId, desktopId, focusedProject, participantTerminal, executeEngine, peerEngine, invitationWorkerArgs } from './machine-engine.js';
@@ -221,7 +222,7 @@ export default class Council extends View {
           throw new Error('Council config.json needs a Node.js executable path.');
         }
         this.config = { machine: null, node: config.node ?? 'node', entry: `${root}/runtime/council.mjs`,
-          cli: config.cli || `${root}/engine/bin/council.js` };
+          cli: config.cli || `${root}/engine/bin/council.js`, channel:`${root}/engine/lib/desktop-team-relay.js` };
         this.refresh(cx);
         this.resumeInvitations(cx);
         cx.timer.every(5000, cx => this.refresh(cx));
@@ -1442,11 +1443,28 @@ export default class Council extends View {
     cx.notify();
     cx.spawn(async cx => {
       try {
-        const id = await submitTask(params, args => {
-          form.submitted = true;
-          return this.runCli(project, args, engine);
-        },
-          assignment => this.request(project, 'task-match', assignment, engine));
+        const match=assignment=>this.request(project,'task-match',assignment,engine);
+        let id;
+        if(form.member) {
+          if(form.submitted && form.privateReceipt) {
+            if((await match(form.privateReceipt))?.matches!==true)throw Error(`Inspect session ${form.sessionId} in Delegations; do not resend this task.`);
+            id=form.sessionId;
+          } else id=await submitPrivateTeam({...params,memberProfile:form.member},{
+            onPrepared:receipt=>{form.submitted=true;form.privateReceipt=receipt},
+            start:async receipt=>{
+              if(!engine.channel || !await readTextFile(engine.channel,{on:engine.machine}))throw Error('Install the Council Desktop engine on the project machine.');
+              const scope={...receipt,project,machine:engine.machine ?? null,targetNode:engine.node,targetScript:engine.channel,targetCli:engine.cli};
+              const r=await executeEngine(exec,this.config,'channel',['start',JSON.stringify(scope)],undefined,10000);
+              if(r.code!==0)throw Error('Council could not start the private Team relay.');
+              return JSON.parse(r.stdout);
+            },
+            post:async(relay,task)=>{
+              if(!Number.isSafeInteger(relay?.port) || relay.port<1 || relay.port>65535 || !/^[a-f0-9]{64}$/.test(relay.capability ?? ''))throw Error('Invalid private Team relay.');
+              const response=await fetch(`http://127.0.0.1:${relay.port}/`,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${relay.capability}`},body:JSON.stringify({task})});
+              return JSON.parse(await response.text());
+            },match
+          });
+        } else id=await submitTask(params,args=>{form.submitted=true;return this.runCli(project,args,engine)},match);
         if (epoch === this.epoch) this.navigate(cx, 'delegations', { id, project }, { returnTo: this.workspaceReturn });
       } catch (error) {
         if (epoch === this.epoch) this.error = error.message;

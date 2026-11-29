@@ -53,6 +53,7 @@ function buttonIn(node, id) {
 
 const cli = fileURLToPath(new URL('../bin/council.js', import.meta.url));
 const entry = fileURLToPath(new URL('../herdr/mods/council/runtime/council.mjs', import.meta.url));
+const channel = fileURLToPath(new URL('../lib/desktop-team-relay.js', import.meta.url));
 const task = '--review the selected project';
 const profiles = {
   root: { id: 'reviewer', role: 'Space reviewer', agent: 'codex', permission: 'write' },
@@ -84,7 +85,19 @@ async function desktop(t, nestedTeam) {
 
   const requests = [];
   const space = { id: 'space', folder: root, machine: 'project-peer', active: true, tabs: [] };
-  const engine = { node: process.execPath, entry, cli, machine: space.machine };
+  const engine = { node: process.execPath, entry, cli, channel, machine: space.machine };
+  const localEngine = { ...engine, machine:null };
+  let relayScope, loseAck=false, postCount=0;
+  const receiver=join(temp,'receiver.mjs');
+  writeFileSync(receiver,`import {JobManager} from ${JSON.stringify(new URL('../lib/jobs.js',import.meta.url).href)};import {callTeamMember} from ${JSON.stringify(new URL('../lib/team.js',import.meta.url).href)};let data='';for await(const c of process.stdin)data+=c;const x=JSON.parse(data);console.log(JSON.stringify(await callTeamMember(new JobManager({cwd:process.cwd()}),{member:x.member,sessionId:x.sessionId,task:x.task,timeoutSec:x.timeoutSec})));`);
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async (_url,options)=>{
+    postCount++;
+    assert.equal(options.headers.authorization,`Bearer ${'a'.repeat(64)}`);const body=JSON.parse(options.body);assert.equal(body.task,task);
+    const subprocess=spawnSync(process.execPath,['--import',pathToFileURL(stub).href,receiver],{cwd:relayScope.project,input:JSON.stringify({...relayScope,task:body.task}),encoding:'utf8',env:{...process.env,HC_TERMINAL_ID:'',COUNCIL_TEAM_SCOPE_LOG:dispatchLog}});
+    if(subprocess.error)throw subprocess.error;if(loseAck)throw Error('synthetic lost acknowledgement');return {text:async()=>subprocess.stdout};
+  };
+  t.after(()=>{globalThis.fetch=originalFetch});
   let active = space;
   let focusedFolder = nested;
   const state = (initial = '') => {
@@ -118,6 +131,7 @@ async function desktop(t, nestedTeam) {
     },
     exec: async (program, args, options) => {
       requests.push({ args, ...options });
+      if(args[1]==='start' && args[0]===channel){relayScope=JSON.parse(args[2]);assert.equal(JSON.stringify(args).includes(task),false);return {code:0,stdout:JSON.stringify({port:12345,capability:'a'.repeat(64)}),stderr:''};}
       const subprocess = spawnSync(program, ['--import', pathToFileURL(stub).href, ...args],
         { cwd: options.cwd, timeout: options.timeout, encoding: 'utf8',
           env: { ...process.env, HC_TERMINAL_ID: '', COUNCIL_TEAM_SCOPE_LOG: dispatchLog } });
@@ -129,7 +143,7 @@ async function desktop(t, nestedTeam) {
   const view = new Council();
   view.init({}, context);
   Object.assign(view, {
-    folder: root, spaceId: space.id, spaceMachine: space.machine, config: engine, engine,
+    folder: root, spaceId: space.id, spaceMachine: space.machine, config: localEngine, engine,
     activitySearch: state(), search: state()
   });
   view.peerEngines.set(space.machine, Promise.resolve(engine));
@@ -153,6 +167,7 @@ async function desktop(t, nestedTeam) {
 
   return {
     view, space, engine, root, nested, requests, context, action, click, settle, control, clipboard,
+    loseAcknowledgement: () => { loseAck=true; }, postCount:()=>postCount,
     moveFocus: path => { focusedFolder = path; },
     selectMachine: () => { active = { ...space, id: 'other-space', machine: 'other-peer' }; },
     launches: () => existsSync(dispatchLog) ? readFileSync(dispatchLog, 'utf8').trim().split('\n').map(JSON.parse) : [],
@@ -183,9 +198,9 @@ for (const nestedTeam of [true, false]) {
     host.click('start-task');
     await host.settle();
 
-    const invocations = requests.filter(request => request.args?.[1] === 'team');
+    const invocations = requests.filter(request => request.args?.[1] === 'start' && request.args?.[0]===channel);
     const installation = requests.find(request => request.path);
-    const actualProject = invocations[0]?.cwd;
+    const actualProject = invocations[0] ? JSON.parse(invocations[0].args[2]).project : null;
     const job = host.job(actualProject ?? chosen, id);
     const launches = host.launches();
     assert.deepEqual({
@@ -195,19 +210,30 @@ for (const nestedTeam of [true, false]) {
       workerCwds: launches.map(args => args[args.indexOf('--cwd') + 1]),
       otherProjectJob: Boolean(host.job(other, id))
     }, {
-      invocations: [{
-        args: [cli, 'team', 'call', 'reviewer', '--session', id, '--timeout', '180', `--task=${task}`],
-        on: engine.machine, cwd: chosen, timeout: 30000
-      }],
-      installation: { path: cli, on: engine.machine },
+      invocations: invocations,
+      installation: { path: channel, on: engine.machine },
       resolvedProfile: { role: profile.role, agent: profile.agent, permission: profile.permission },
       workerCwds: [chosen],
       otherProjectJob: false
     });
+    assert.equal(invocations.length,1);const scope=JSON.parse(invocations[0].args[2]);assert.equal(scope.project,chosen);assert.equal(scope.machine,engine.machine);assert.equal(scope.member,'reviewer');assert.equal(scope.sessionId,id);assert.equal(JSON.stringify(invocations).includes(task),false);
     assert.equal(job.participant.team.model, profile.model ?? '');
     assert.equal(view.selected.project, chosen);
   });
 }
+
+test('Desktop reconciles a lost acknowledgement with digest only and does not resend', async t => {
+  const host=await desktop(t,false);
+  host.click('call-reviewer');host.view.form.task.set_value(task);
+  const sessionId=host.view.form.sessionId, start=host.action('start-task');host.loseAcknowledgement();
+  start();await host.settle();
+  const commands=host.requests.filter(request=>request.args).map(request=>request.args);
+  assert.ok(commands.some(args=>args.includes('task-match')));
+  assert.equal(JSON.stringify(commands).includes(task),false);
+  assert.equal(host.job(host.root,sessionId).sessionId,sessionId);
+  assert.equal(host.postCount(),1);assert.equal(host.launches().length,1);
+  start();await host.settle();assert.equal(host.postCount(),1);assert.equal(host.launches().length,1);
+});
 
 test('a Team form cannot dispatch after focus switches to another peer', async t => {
   const host = await desktop(t, true);
