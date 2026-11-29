@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { newPrivateHandoff, startPrivateBroker, sendPrivateHandoff, receivePrivateHandoff, resolveSystemBrokerHost, verifySystemBrokerHost } from '../lib/private-handoff.js';
 
 test('unavailable system broker host fails closed without consulting PATH',()=>{
@@ -10,11 +11,13 @@ test('unavailable system broker host fails closed without consulting PATH',()=>{
 });
 
 test('private pipe binds a receipt and closes after release',{skip:process.platform!=='win32'},async()=>{
- const {token,source}=newPrivateHandoff(),deadline=Date.now()+30000,broker=await startPrivateBroker(source,deadline);
- const text='2026-11-29T10:00:00.000Z 漢ü 🐈';let accepted=false;const receiptPromise=receivePrivateHandoff({source,sessionId:'team-test',pid:process.pid,createdMs:7,deadline,
-  accept:async(task,receipt)=>{assert.deepEqual(Buffer.from(task,'utf8'),Buffer.from(text,'utf8'));assert.equal(receipt.sessionId,'team-test');accepted=true}});
- const receipt=await sendPrivateHandoff({broker,source,token,task:text,sessionId:'team-test',terminal:{pid:process.pid,created_ms:7},deadline,verifyPeer:()=>true,verify:r=>accepted&&r.pid===process.pid});
- assert.deepEqual(Buffer.from(await receiptPromise,'utf8'),Buffer.from(text,'utf8'));assert.equal(receipt.pid,process.pid);
+ for(const text of ['2026-11-29T10:00:00.000Z 漢ü 🐈','\uFEFFcouncil']){
+  const {token,source}=newPrivateHandoff(),deadline=Date.now()+30000,broker=await startPrivateBroker(source,deadline),bytes=Buffer.from(text,'utf8'),digest=createHash('sha256').update(bytes).digest('hex');
+  let accepted=false;const receiptPromise=receivePrivateHandoff({source,sessionId:'team-test',pid:process.pid,createdMs:7,deadline,
+   accept:async(task,receipt)=>{assert.equal(task,text);assert.deepEqual(Buffer.from(task,'utf8'),bytes);assert.equal(receipt.taskSha256,digest);assert.equal(receipt.sessionId,'team-test');accepted=true}});
+  const receipt=await sendPrivateHandoff({broker,source,token,task:text,sessionId:'team-test',terminal:{pid:process.pid,created_ms:7},deadline,verifyPeer:()=>true,verify:r=>accepted&&r.pid===process.pid});
+  assert.equal(await receiptPromise,text);assert.equal(receipt.taskSha256,digest);assert.equal(receipt.pid,process.pid);
+ }
 });
 
 test('foreign process is rejected before receiving payload bytes',{skip:process.platform!=='win32',timeout:15000},async t=>{
