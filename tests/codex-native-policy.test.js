@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -15,13 +15,16 @@ test('installer pins a native executable, preserves it, replaces revision and cl
  assert.equal(run(base,project).status,0);
  let config=JSON.parse(readFileSync(join(mod,'config.json')));assert.equal('codexExecutable' in config,false);
  let r=run([...base,'--upgrade','--codex-executable',exe],project);assert.equal(r.status,0,r.stderr);
- const first=JSON.parse(readFileSync(join(mod,'config.json')));assert.ok(first.codexSelectionRevision);assert.equal(first.codexExecutable.toLowerCase(),exe.toLowerCase());
+ const first=JSON.parse(readFileSync(join(mod,'config.json')));assert.ok(first.codexSelectionRevision);assert.equal(first.codexExecutable.toLowerCase(),realpathSync.native(exe).toLowerCase());
  assert.equal(run([...base,'--upgrade'],project).status,0);config=JSON.parse(readFileSync(join(mod,'config.json')));assert.equal(config.codexSelectionRevision,first.codexSelectionRevision);
  r=run([...base,'--upgrade','--codex-executable',join(project,'missing.exe')],project);assert.equal(r.status,1);assert.deepEqual(JSON.parse(readFileSync(join(mod,'config.json'))),config);
  assert.equal(run([...base,'--upgrade','--codex-executable',exe],project).status,0);const second=JSON.parse(readFileSync(join(mod,'config.json')));assert.notEqual(second.codexSelectionRevision,first.codexSelectionRevision);
  const policy=await import(pathToFileURL(join(mod,'engine','lib','codex-policy.js')).href);assert.equal(policy.readPolicy(policy.executingInstall(),project).revision,second.codexSelectionRevision);
  policy.withInstallLock(app,()=>{const blocked=run([...base,'--upgrade','--clear-codex-executable'],project);assert.equal(blocked.status,1);assert.deepEqual(JSON.parse(readFileSync(join(mod,'config.json'))),second)});
  assert.throws(()=>policy.validateCodexExecutable(exe,root),/compatible local native Codex/);
+ const alias=join(project,'linked-codex.exe');linkSync(exe,alias);
+ assert.throws(()=>policy.validateCodexExecutable(exe,project),/compatible local native Codex/);
+ rmSync(alias);
  assert.throws(()=>policy.validateCodexExecutable('codex.exe',project),/compatible local native Codex/);
  const fakeDir=join(root,'invalid');mkdirSync(fakeDir);const fake=join(fakeDir,'codex.exe'),truncated=Buffer.alloc(274);truncated.writeUInt16LE(0x5a4d,0);truncated.writeUInt32LE(0x80,0x3c);truncated.writeUInt32LE(0x4550,0x80);writeFileSync(fake,truncated);assert.throws(()=>policy.validateCodexExecutable(fake,project),/compatible local native Codex/);
  const savedPin=policy.readPolicy(policy.executingInstall(),project);assert.throws(()=>policy.assertPinned(policy.executingInstall(),{...savedPin,machine:'0'.repeat(64)},project),/compatible local native Codex/);
@@ -49,6 +52,10 @@ test('policy revocation after alignment rejects before a private brief is create
  const binding=policy.readPolicy(policy.executingInstall(),project),terminal={address:'t7',state:'live',reported:true,pid:44,created_ms:55,turn:2,status:{state:'done',app:'codex'}};
  terminal.labels={[alignmentKey]:alignmentLabel(terminal,'aligned').split('=')[1]};const client=new HerdrClient({cwd:project});let sends=0,launches=0;
  client.exec=(args)=>args.includes('run')?(launches++,{success:true,stdout:JSON.stringify({address:'t7'})}):(sends++,{success:true,stdout:JSON.stringify({started:true,turn:2})});
+ for(const args of [{agent:'junie',managedTeam:true},{agent:'codex',managedTeam:false},{agent:'codex',managedTeam:true,permission:'unknown'}]){
+  const bad=client.launchAgent({name:'team-check',cwd:project,task:'private work',codexBinding:binding,onAdmission:()=>assert.fail('must not admit'),...args});
+  assert.equal(bad.success,false);assert.match(bad.error,/managed Codex Team recipe/);
+ }assert.equal(launches,0);
  client.waitForAlignment=()=>{const changed=run([...base,'--upgrade','--clear-codex-executable'],project);assert.equal(changed.status,0,changed.stderr);return {state:'aligned',turn:2,pid:44,createdMs:55}};
  client.get=()=>({success:true,details:terminal});const session=join(project,'.agent_workspace','job-1');mkdirSync(session,{recursive:true});
  const result=client.launchAgent({name:'team-check',agent:'codex',managedTeam:true,cwd:project,task:'private work',context:'private context',sessionDir:session,codexBinding:binding,onAdmission:()=>assert.fail('must not admit')});
@@ -89,4 +96,43 @@ test('the send admission wraps inline and stdio transports after terminal verifi
  const options={expectedTurn:2,expectedProcess:{pid:44,createdMs:55},admit:(_terminal,mark)=>{assert.equal(locked,true);admissions++;mark()},boundary:fn=>{locked=true;try{return fn()}finally{locked=false}}};
  assert.equal(client.send('t7','inline',options).success,true);assert.equal(client.send('t7','x'.repeat(9000),options).success,true);assert.deepEqual(calls,['send','connect']);assert.equal(admissions,2);
  assert.equal(client.send('t7','private',{...options,expectedProcess:{pid:99,createdMs:55}}).attempted,false);assert.equal(admissions,2);
+ terminal.status.state='idle';calls=[];
+ client.exec=(args,opts)=>{calls.push(args[0]==='connect'?JSON.parse(opts.input).params.if:args[args.indexOf('--if')+1]);return args[0]==='connect'?{success:true,stdout:JSON.stringify({jsonrpc:'2.0',id:1,result:{started:true,turn:2}})}:{success:true,stdout:JSON.stringify({started:true,turn:2})}};
+ assert.equal(client.send('t7','inline',options).success,true);assert.equal(client.send('t7','x'.repeat(9000),options).success,true);assert.deepEqual(calls,['idle','idle']);
+});
+
+test('a changed process or turn inside admission never exposes private content', async t=>{
+ const {HerdrClient}=await import('../lib/herdr.js'),{alignmentLabel,alignmentKey}=await import('../herdr/mods/council/runtime/alignment.mjs');
+ for (const change of ['process','turn']) for (const size of ['inline','stdio']) {
+  const root=mkdtempSync(join(tmpdir(),'council boundary '));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const original={address:'t7',state:'live',reported:true,pid:44,created_ms:55,turn:2,status:{state:'done',app:'codex'}};
+  original.labels={[alignmentKey]:alignmentLabel(original,'aligned').split('=')[1]};
+  const changed={...original,...(change==='process'?{pid:45,created_ms:56}:{turn:3})};
+  changed.labels={[alignmentKey]:alignmentLabel(changed,'aligned').split('=')[1]};
+  const client=new HerdrClient();let inside=false,sends=0,admissions=0;
+  client.get=()=>({success:true,details:inside?changed:original});client.exec=()=>{sends++;return {success:true,stdout:'{}'}};
+  const marker=join(root,'marker'),brief=join(root,'brief');
+  const result=client.send('t7',()=>{writeFileSync(brief,size==='inline'?'private':'x'.repeat(9000));return size==='inline'?'private':'x'.repeat(9000)}, {
+   expectedTurn:2,expectedProcess:{pid:44,createdMs:55},boundary:fn=>{inside=true;return fn()},
+   admit:(_terminal,mark)=>{admissions++;writeFileSync(marker,'admitted');mark()}
+  });
+  assert.equal(result.attempted,false,`${change}/${size}`);assert.equal(sends,0);assert.equal(admissions,0);assert.equal(existsSync(marker),false);assert.equal(existsSync(brief),false);
+ }
+});
+
+test('work-item dispatch refuses a role changed after preflight', {skip:process.platform!=='win32'}, async t=>{
+ const {app,project,exe,mod}=setup(t);assert.equal(run(['--app-home',app,'--codex-executable',exe],project).status,0);
+ const engine=join(mod,'engine'),{TeamStore}=await import(pathToFileURL(join(engine,'herdr/mods/council/runtime/team.mjs')).href),
+  {workItemOperation}=await import(pathToFileURL(join(engine,'lib/work-items.js')).href),{callTeamMember}=await import(pathToFileURL(join(engine,'lib/team.js')).href),
+  {JobManager}=await import(pathToFileURL(join(engine,'lib/jobs.js')).href);
+ let launches=0;const manager=new JobManager({cwd:project,workerLauncher:()=>{launches++;return {success:true,address:'t1'}}});
+ const store=new TeamStore(project),set=(agent,permission='read')=>store.set({id:'qa',agent,role:'Verifier',permission});
+ for(const [index,initial,next,permission,managed] of [['1','codex','junie','read',false],['3','codex','codex','write',false],['4','codex','junie','read',true],['5','codex','codex','write',true],['6','junie','codex','read',true],['2','junie','codex','read',false]]){
+  set(initial);const id=`wi-role-${index}`;assert.equal((await workItemOperation('create',{id,title:'Test',roleId:'qa',criteria:['Check']},{project})).success,true);
+  const input=managed?{id,ifRevision:1,requestId:`request-${index}`,actor:'operator'}:{id};
+  const r=await workItemOperation('delegate',input,{project,manager,callTeamMember:async(m,args,internal)=>{set(next,permission);if(index==='2')writeFileSync(join(mod,'config.json'),'{broken');return callTeamMember(m,args,internal)}});
+  assert.equal(launches,0);assert.equal(r.item.state,'needs_attention');assert.match(r.item.nextAction,/role changed/i);
+  const shown=await workItemOperation('show',{id},{project});assert.match(shown.item.nextAction,/role changed/i);assert.equal(shown.item.canDelegate,false);
+  if(index==='2')break;
+ }
 });
